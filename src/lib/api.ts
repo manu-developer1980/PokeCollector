@@ -56,7 +56,10 @@ import { normalizeCardId } from "./utils";
 import { pokemonApiCircuitBreaker, CircuitState } from "./circuitBreaker";
 import { mockDataService } from "./mockData";
 
-const API_BASE = import.meta.env.VITE_API_BASE || "/api";
+// Backend en Supabase Edge Functions (antes Render): /functions/v1/pokemon/*
+const API_BASE =
+  import.meta.env.VITE_API_BASE ||
+  `${import.meta.env.VITE_SUPABASE_URL}/functions/v1`;
 
 // Request deduplication map with proper typing
 const pendingRequests = new Map<string, Promise<any>>();
@@ -101,7 +104,7 @@ interface RetryConfig extends AxiosRequestConfig {
 // Create axios instance with default config
 const api = axios.create({
   baseURL: API_BASE,
-  timeout: 60000, // Increased timeout to 60 seconds for Render cold starts
+  timeout: 60000, // La API de pokemontcg.io puede tardar; sin cold start de Render
   headers: {
     "Content-Type": "application/json",
     Accept: "application/json",

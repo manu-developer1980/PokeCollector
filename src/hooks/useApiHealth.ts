@@ -20,8 +20,11 @@ export interface UseApiHealthReturn {
 }
 
 const HEALTH_CHECK_INTERVAL = 30000; // 30 segundos
-const API_BASE = import.meta.env.VITE_API_BASE || '/api';
-const HEALTH_CHECK_ENDPOINT = `${API_BASE}/health`;
+const API_BASE =
+  import.meta.env.VITE_API_BASE ||
+  `${import.meta.env.VITE_SUPABASE_URL}/functions/v1`;
+// Sin proceso vivo no hay /health: se comprueba el proxy con una ruta ligera.
+const HEALTH_CHECK_ENDPOINT = `${API_BASE}/pokemon/types`;
 
 export function useApiHealth(): UseApiHealthReturn {
   const [status, setStatus] = useState<ApiHealthStatus>({
