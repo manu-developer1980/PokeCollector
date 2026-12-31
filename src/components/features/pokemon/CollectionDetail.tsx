@@ -46,7 +46,7 @@ const CollectionDetail = ({
         // Antes number=set.id y CardGrid pintaba «Base base1» sin nombre
         // útil; el número sale de la carta o del card_id (base1-43 -> 43).
         number:
-          (collectionCard as any).number ||
+          collectionCard.number ||
           collectionCard.card_id?.split('-').pop() ||
           '',
         images: collectionCard.images || { small: '', large: '' },

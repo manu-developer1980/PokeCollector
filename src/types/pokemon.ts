@@ -95,7 +95,12 @@ export interface CollectionCard {
   notes: string;
   created_at?: string;
   updated_at?: string;
+  // Snapshot guardado al añadir la carta (collection_cards/wishlist_cards):
+  // permite pintar colección y deseos sin pedir el detalle a la API.
   name?: string;
+  set_name?: string | null;
+  image_url?: string | null;
+  number?: string;
   images?: {
     small: string;
     large: string;
@@ -103,6 +108,7 @@ export interface CollectionCard {
   set?: {
     id: string;
     name: string;
+    printedTotal?: number;
     images?: {
       symbol: string;
       logo: string;

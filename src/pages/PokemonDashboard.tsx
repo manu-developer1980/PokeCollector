@@ -240,7 +240,7 @@ export default function PokemonDashboard() {
               // pokemontcg.io lento, pese a tener name/set_name/image_url
               // guardados (QA ronda 4). Solo se pide detalle si falta
               // snapshot; el detalle completo se carga al abrir la carta.
-              const snap = snapshotCard(collectionCard as any);
+              const snap = snapshotCard(collectionCard);
               let cardDetails =
                 snap && snap.name !== normalizedCardId && collectionCard.image_url
                   ? snap
@@ -273,7 +273,7 @@ export default function PokemonDashboard() {
                 `Error fetching card details for ${collectionCard.card_id}:`,
                 error
               );
-              const snap = snapshotCard(collectionCard as any);
+              const snap = snapshotCard(collectionCard);
               return snap
                 ? ({
                     ...snap,
