@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from "react";
 import { useToast } from "@/components/ui/use-toast";
-import { Toaster } from "@/components/ui/toaster";
 import { useAuth } from "../../supabase/auth";
 import { supabase } from "../../supabase/supabase";
 import CollectionDetail from "../components/features/pokemon/CollectionDetail";
@@ -324,7 +323,6 @@ const Dashboard = () => {
         mode="collection"
       />
 
-      <Toaster />
     </div>
   );
 };

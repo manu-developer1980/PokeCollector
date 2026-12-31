@@ -680,7 +680,8 @@
     "upgradeAppliedDesc": "You now have the {{plan}} plan. Only the prorated share for the remainder of the current period was charged.",
     "paidDowngradeAppliedDesc": "Change applied immediately. Nothing more will be charged until the renewal on {{date}} (€{{price}}/month).",
     "downgradeScheduledTitle": "Change scheduled",
-    "downgradeScheduledDesc": "You will keep your current plan until {{date}}. After that you will automatically move to the free Aprendiz plan."
+    "downgradeScheduledDesc": "You will keep your current plan until {{date}}. After that you will automatically move to the free Aprendiz plan.",
+    "freePlan": "Free plan"
   },
   "pricing": {
     "price": "Price",
@@ -764,7 +765,7 @@
     "featuresList": {
       "aprendiz": [
         "Up to 50 cards",
-        "1 collection",
+        "2 collections",
         "10 cards in wishlist",
         "Card search by name and type"
       ],

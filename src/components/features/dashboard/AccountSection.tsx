@@ -242,7 +242,9 @@ export default function AccountSection({
           <CardHeader>
             <CardTitle>{t("subscription.currentPlan")}</CardTitle>
             <CardDescription>
-              {subscription?.status === "active"
+              {planType === "APRENDIZ"
+                ? t("subscription.freePlan", "Plan gratuito")
+                : subscription?.status === "active"
                 ? t("subscription.active")
                 : t("subscription.inactive")}
             </CardDescription>
@@ -262,7 +264,9 @@ export default function AccountSection({
                       : "text-yellow-600"
                   }
                 >
-                  {subscription?.status === "active"
+                  {planType === "APRENDIZ"
+                    ? t("subscription.freePlan", "Plan gratuito")
+                    : subscription?.status === "active"
                     ? t("subscription.statusActive")
                     : t("subscription.statusInactive")}
                 </span>

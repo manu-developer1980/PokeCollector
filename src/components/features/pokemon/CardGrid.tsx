@@ -14,6 +14,8 @@ interface CardGridProps {
   actions?: "collection" | "wishlist" | "search";
   showPrice?: boolean;
   hasPriceAlerts?: boolean;
+  /** Mensaje cuando aún no se ha buscado (en vez de «sin resultados»). */
+  emptyMessage?: string;
 }
 
 const CardGrid = ({
@@ -27,6 +29,7 @@ const CardGrid = ({
   actions = "search",
   showPrice = false,
   hasPriceAlerts = false,
+  emptyMessage,
 }: CardGridProps) => {
   const { t } = useTranslation();
 
@@ -35,14 +38,16 @@ const CardGrid = ({
       <div className="flex flex-col items-center justify-center py-20 text-center">
         <div className="text-6xl mb-4">🔍</div>
         <h3 className="text-xl font-semibold text-gray-700 mb-2">
-          {t("search.noResults", "No se encontraron cartas")}
+          {emptyMessage || t("search.noResults", "No se encontraron cartas")}
         </h3>
-        <p className="text-gray-500 max-w-md">
-          {t(
-            "search.noResultsDescription",
-            "No hay cartas que coincidan con los parámetros de búsqueda. Intenta ajustar los filtros o buscar con términos diferentes."
-          )}
-        </p>
+        {!emptyMessage && (
+          <p className="text-gray-500 max-w-md">
+            {t(
+              "search.noResultsDescription",
+              "No hay cartas que coincidan con los parámetros de búsqueda. Intenta ajustar los filtros o buscar con términos diferentes."
+            )}
+          </p>
+        )}
       </div>
     );
   }

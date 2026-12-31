@@ -1,6 +1,10 @@
 import { PokemonCard, PokemonCardSearchResponse } from "@/types/pokemon";
 
-const CACHE_PREFIX = 'pokemon_cache_';
+// v2 (QA 2026-12-31): la v1 guardaba resultados cero y cartas placeholder
+// («Card Unavailable») que sobrevivían a los despliegues y envenenaban
+// búsquedas y colecciones. Al cambiar el prefijo, lo viejo se purga.
+const CACHE_PREFIX = 'pokemon_cache_v2_';
+const LEGACY_CACHE_PREFIX = 'pokemon_cache_';
 const CACHE_DURATION = 24 * 60 * 60 * 1000; // 24 horas en milisegundos
 const SEARCH_CACHE_DURATION = 30 * 60 * 1000; // 30 minutos para búsquedas (más frecuentes)
 
@@ -11,6 +15,26 @@ interface CacheItem<T> {
 }
 
 export class PokemonCache {
+  private static legacyPurged = false;
+
+  /** Borra entradas de la caché v1 (ceros/placeholders envenenados). */
+  private static purgeLegacyCache(): void {
+    if (this.legacyPurged) return;
+    this.legacyPurged = true;
+    try {
+      Object.keys(localStorage).forEach((key) => {
+        if (
+          key.startsWith(LEGACY_CACHE_PREFIX) &&
+          !key.startsWith(CACHE_PREFIX)
+        ) {
+          localStorage.removeItem(key);
+        }
+      });
+    } catch {
+      // localStorage no disponible: nada que purgar
+    }
+  }
+
   private static isExpired(timestamp: number): boolean {
     return Date.now() - timestamp > CACHE_DURATION;
   }
@@ -33,6 +57,7 @@ export class PokemonCache {
   }
 
   static set<T>(key: string, data: T, staleTime?: number): void {
+    this.purgeLegacyCache();
     const cacheItem: CacheItem<T> = {
       timestamp: Date.now(),
       data,
@@ -62,6 +87,7 @@ export class PokemonCache {
   }
 
   static get<T>(key: string): T | null {
+    this.purgeLegacyCache();
     try {
       const item = localStorage.getItem(key);
       if (!item) return null;
@@ -136,6 +162,14 @@ export class PokemonCache {
       return age <= staleTime;
     } catch {
       return false;
+    }
+  }
+
+  static remove(key: string): void {
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      // sin localStorage no hay nada que borrar
     }
   }
 

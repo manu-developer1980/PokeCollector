@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useToast } from "@/components/ui/use-toast";
-import { Toaster } from "@/components/ui/toaster";
 import { useAuth } from "../../supabase/auth";
 import { supabase } from "../../supabase/supabase";
 import {
@@ -48,6 +47,33 @@ import { normalizeCardId } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "react-i18next";
 import { useLocalization } from "@/hooks/useLocalization";
+
+/**
+ * Carta construida desde el snapshot guardado al añadirla (name/set_name/
+ * image_url). Si la API no resuelve el detalle, la colección/deseos deben
+ * seguir mostrando la carta real, no «Card Unavailable» (QA 2026-12-31).
+ */
+function snapshotCard(row: {
+  card_id: string;
+  name?: string | null;
+  set_name?: string | null;
+  image_url?: string | null;
+}): PokemonCard | null {
+  if (!row.name && !row.image_url) return null;
+  return {
+    id: row.card_id,
+    name: row.name || row.card_id,
+    number: row.card_id.split("-").pop() || "",
+    set: { name: row.set_name || "", printedTotal: 0 } as any,
+    supertype: "Pokémon",
+    subtypes: [],
+    types: [],
+    images: {
+      small: row.image_url || "/images/card-placeholder.svg",
+      large: row.image_url || "/images/card-placeholder.svg",
+    },
+  } as PokemonCard;
+}
 
 // Eliminar esta línea que está causando el error
 // const { t } = useTranslation();
@@ -100,6 +126,12 @@ export default function PokemonDashboard() {
 
   // 2. ALL State declarations
   const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  // Secuencia de búsqueda: solo la última respuesta puede pintar (una
+  // respuesta lenta anterior pisaba a la nueva y daba falsos ceros).
+  const searchSeqRef = useRef(0);
+  const [hasSearched, setHasSearched] = useState(false);
+  // Cartas con alta en deseos en curso: el doble clic duplicaba filas.
+  const wishlistInFlightRef = useRef<Set<string>>(new Set());
   const [isLoading, setIsLoading] = useState(false);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [selectedCollection, setSelectedCollection] =
@@ -173,6 +205,9 @@ export default function PokemonDashboard() {
             is_foil,
             is_first_edition,
             notes,
+            name,
+            set_name,
+            image_url,
             created_at
           `
           )
@@ -189,7 +224,13 @@ export default function PokemonDashboard() {
             try {
               // Normalizar el ID de la carta antes de buscarla
               const normalizedCardId = normalizeCardId(collectionCard.card_id);
-              const cardDetails = await getCardById(normalizedCardId);
+              let cardDetails = await getCardById(normalizedCardId).catch(
+                () => null
+              );
+              if (!cardDetails || cardDetails.name === "Card Unavailable") {
+                cardDetails =
+                  snapshotCard(collectionCard as any) || cardDetails;
+              }
 
               if (!cardDetails) {
                 console.warn(
@@ -215,7 +256,21 @@ export default function PokemonDashboard() {
                 `Error fetching card details for ${collectionCard.card_id}:`,
                 error
               );
-              return null;
+              const snap = snapshotCard(collectionCard as any);
+              return snap
+                ? ({
+                    ...snap,
+                    id: collectionCard.id,
+                    collection_id: collectionId,
+                    card_id: normalizeCardId(collectionCard.card_id),
+                    quantity: collectionCard.quantity,
+                    condition: collectionCard.condition,
+                    is_foil: collectionCard.is_foil,
+                    is_first_edition: collectionCard.is_first_edition,
+                    notes: collectionCard.notes,
+                    created_at: collectionCard.created_at,
+                  } as CollectionCard)
+                : null;
             }
           })
         );
@@ -507,14 +562,9 @@ export default function PokemonDashboard() {
     try {
       const { data: wishlistData, error } = await (supabase as any)
         .from("wishlist_cards") // Nombre correcto de la tabla
-        .select(
-          `
-          id,
-          card_id,
-          user_id,
-          date_added
-        `
-        )
+        // * para traer el snapshot (name/set_name/image_url) cuando la
+        // migración esté aplicada, sin romper antes de aplicarla.
+        .select("*")
         .eq("user_id", user?.id);
 
       const typedWishlistData = wishlistData as any[];
@@ -532,7 +582,12 @@ export default function PokemonDashboard() {
       const cardsWithDetails = await Promise.all(
         typedWishlistData.map(async (item) => {
           try {
-            const cardDetails = await getCardById(item.card_id);
+            let cardDetails = await getCardById(item.card_id).catch(
+              () => null
+            );
+            if (!cardDetails || cardDetails.name === "Card Unavailable") {
+              cardDetails = snapshotCard(item) || cardDetails;
+            }
             if (!cardDetails) return null;
             return {
               ...cardDetails,
@@ -573,6 +628,10 @@ export default function PokemonDashboard() {
 
   const handleAddToWishlist = useCallback(
     async (card: PokemonCard) => {
+      // Doble clic: la segunda llamada sale antes de tocar la BD; sin
+      // esto ambas pasaban el check de existente e insertaban dos filas.
+      if (wishlistInFlightRef.current.has(card.id)) return;
+      wishlistInFlightRef.current.add(card.id);
       try {
         if (!user?.id) {
           setLimitError({
@@ -612,11 +671,27 @@ export default function PokemonDashboard() {
           return;
         }
 
-        await supabase.from("wishlist_cards").insert({
+        const wishlistRow = {
           user_id: user.id,
           card_id: card.id,
           date_added: new Date().toISOString(),
-        });
+        };
+        // Snapshot para pintar sin depender de la API; si la migración de
+        // columnas aún no está aplicada, reintentar sin snapshot.
+        let { error: insertError } = await supabase
+          .from("wishlist_cards")
+          .insert({
+            ...wishlistRow,
+            name: card.name,
+            set_name: card.set?.name,
+            image_url: card.images?.small || card.images?.large,
+          } as any);
+        if (insertError) {
+          ({ error: insertError } = await supabase
+            .from("wishlist_cards")
+            .insert(wishlistRow));
+        }
+        if (insertError) throw insertError;
 
         // Toast removido - la acción es visible en la UI
 
@@ -629,6 +704,8 @@ export default function PokemonDashboard() {
           description: t("wishlist.errors.addFailed"),
           variant: "destructive",
         });
+      } finally {
+        wishlistInFlightRef.current.delete(card.id);
       }
     },
     [user, toast, navigate, validateResourceLimit, fetchWishlist]
@@ -693,11 +770,16 @@ export default function PokemonDashboard() {
           }),
         ]);
 
+        // Deduplicar por id: el desplegable traía sets repetidos (Arceus x2)
         setSets(
-          setsData?.map((set: { id: string; name: string }) => ({
-            id: set.id,
-            name: set.name,
-          })) || []
+          Array.from(
+            new Map(
+              (setsData || []).map((set: { id: string; name: string }) => [
+                set.id,
+                { id: set.id, name: set.name },
+              ])
+            ).values()
+          )
         );
         setTypes(typesData || []);
         setRarities(raritiesData || []);
@@ -1054,16 +1136,37 @@ export default function PokemonDashboard() {
         }
 
         // Crear la nueva colección
-        const { error } = await supabase.from("collections").insert({
-          name: collectionData.name,
-          description: collectionData.description,
-          user_id: user?.id,
-          is_default: collectionData.is_default,
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        });
+        const { data: createdCollection, error } = await supabase
+          .from("collections")
+          .insert({
+            name: collectionData.name,
+            description: collectionData.description,
+            user_id: user?.id,
+            is_default: collectionData.is_default,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          })
+          .select()
+          .single();
 
         if (error) throw error;
+
+        // Si veníamos de «añadir a colección» sin predeterminada, la carta
+        // que originó el flujo entra en la colección recién creada
+        // (antes quedaba fuera, QA 2026-12-31).
+        if (pendingQuickAddCard && createdCollection) {
+          const cardToAdd = pendingQuickAddCard;
+          setPendingQuickAddCard(null);
+          await handleSaveToCollection({
+            card: cardToAdd,
+            collectionId: createdCollection.id,
+            quantity: 1,
+            condition: "Near Mint",
+            isFoil: false,
+            isFirstEdition: false,
+            notes: "",
+          });
+        }
 
         // No need to use interpolation here as we're using a fixed message
         toast({
@@ -1376,9 +1479,18 @@ export default function PokemonDashboard() {
         is_default: true, // Cambiado de isDefault a is_default para que coincida con el tipo Collection
       });
 
-      // Si hay una carta pendiente, la añadimos
+      // Si hay una carta pendiente, la añadimos a esta colección por id:
+      // handleQuickAddToCollection leería `collections` aún sin actualizar.
       if (pendingQuickAddCard) {
-        await handleQuickAddToCollection(pendingQuickAddCard);
+        await handleSaveToCollection({
+          card: pendingQuickAddCard,
+          collectionId: collection.id,
+          quantity: 1,
+          condition: "Near Mint",
+          isFoil: false,
+          isFirstEdition: false,
+          notes: "",
+        });
       }
 
       setIsNoDefaultCollectionDialogOpen(false);
@@ -1544,6 +1656,8 @@ export default function PokemonDashboard() {
   const handleSearch = useCallback(
     async (params: PokemonCardSearchParams) => {
       console.log("🔍 Iniciando búsqueda con parámetros:", params);
+      const seq = ++searchSeqRef.current;
+      setHasSearched(true);
       setIsSearching(true);
       try {
         const response = await searchCards({
@@ -1551,6 +1665,7 @@ export default function PokemonDashboard() {
           page: params.page || 1,
           pageSize: params.pageSize || 20,
         });
+        if (seq !== searchSeqRef.current) return; // respuesta obsoleta
         console.log("✅ Respuesta de búsqueda recibida:", response);
         console.log("📊 Datos de cartas:", response.data);
         console.log("📈 Total count:", response.totalCount);
@@ -1565,6 +1680,7 @@ export default function PokemonDashboard() {
         (window as any).isSearching = false;
         
       } catch (error) {
+        if (seq !== searchSeqRef.current) return;
         console.error("❌ Error searching cards:", error);
         (window as any).searchError = error;
         toast({
@@ -1573,8 +1689,10 @@ export default function PokemonDashboard() {
           variant: "destructive",
         });
       } finally {
-        setIsSearching(false);
-        (window as any).isSearching = false;
+        if (seq === searchSeqRef.current) {
+          setIsSearching(false);
+          (window as any).isSearching = false;
+        }
       }
     },
     [toast, t]
@@ -1629,6 +1747,14 @@ export default function PokemonDashboard() {
       >
         <CardGrid
           cards={searchResults}
+          emptyMessage={
+            hasSearched
+              ? undefined
+              : t(
+                  "search.initialHint",
+                  "Escribe un nombre o ajusta los filtros y pulsa Buscar Cartas para empezar."
+                )
+          }
           onCardClick={handleCardClick}
           onQuickAdd={handleQuickAddToCollection}
           onAddToWishlist={handleAddToWishlist}
@@ -1876,7 +2002,6 @@ export default function PokemonDashboard() {
           // El OnboardingModal ya actualiza la base de datos cuando se cierra
         }}
       />
-      <Toaster />
       <DeleteConfirmationDialog
         isOpen={deleteConfirmationState.isOpen}
         onClose={() =>

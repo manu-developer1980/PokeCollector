@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../supabase/auth";
 import SearchFilters from "../components/features/pokemon/SearchFilters";
@@ -32,6 +32,8 @@ export default function SearchPage() {
   if (user) return null;
 
   const { toast } = useToast();
+  // Altas en deseos en curso: el doble clic duplicaba filas (QA 2026-12-31)
+  const wishlistInFlightRef = useRef<Set<string>>(new Set());
   const [searchResults, setSearchResults] = useState<PokemonCard[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
@@ -188,6 +190,8 @@ export default function SearchPage() {
       return;
     }
 
+    if (wishlistInFlightRef.current.has(card.id)) return;
+    wishlistInFlightRef.current.add(card.id);
     try {
       const normalizedCardId = normalizeCardId(card.id);
 
@@ -206,17 +210,30 @@ export default function SearchPage() {
         return;
       }
 
-      const { error } = await supabase.from("wishlist_cards").insert({
+      const wishlistRow = {
         user_id: user.id,
         card_id: normalizedCardId,
         date_added: new Date().toISOString(),
-      });
-
+      };
+      // Snapshot si la migración está aplicada; si no, insert sin él.
+      let { error } = await supabase.from("wishlist_cards").insert({
+        ...wishlistRow,
+        name: card.name,
+        set_name: card.set?.name,
+        image_url: card.images?.small || card.images?.large,
+      } as any);
+      if (error) {
+        ({ error } = await supabase
+          .from("wishlist_cards")
+          .insert(wishlistRow));
+      }
       if (error) throw error;
 
       // Toast removido - la acción es visible en la UI
     } catch (error) {
       errorHandler.handleError(error, "handleAddToWishlist", toast, t);
+    } finally {
+      wishlistInFlightRef.current.delete(card.id);
     }
   };
 

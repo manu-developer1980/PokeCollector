@@ -68,7 +68,11 @@ serve(async (req) => {
     try {
       // 1. Verificar si el usuario ya tiene una suscripción en Stripe
       const { data: existingSubscriptions, error: subscriptionError } =
-        await supabase.from("subscriptions").select("*").eq("user_id", user_id);
+        await supabase
+          .from("subscriptions")
+          .select("*")
+          .eq("user_id", user_id)
+          .order("created_at", { ascending: true });
 
       if (subscriptionError) {
         console.error(
@@ -78,12 +82,20 @@ serve(async (req) => {
         throw subscriptionError;
       }
 
+      // Idempotencia: esta función se llama en cada login/confirmación.
+      // Si CUALQUIER fila ya tiene cliente de Stripe, el usuario ya está
+      // inicializado. Antes solo se miraba la primera fila sin ordenar
+      // (la creada por trigger, sin cliente), así que cada login creaba
+      // otra suscripción gratuita y otra fila (QA 2026-12-31: 3 filas).
       const existingSubscription =
         existingSubscriptions && existingSubscriptions.length > 0
           ? existingSubscriptions[0]
           : null;
+      const alreadyInitialized = (existingSubscriptions ?? []).some(
+        (row: any) => row.stripe_customer_id
+      );
 
-      if (existingSubscription?.stripe_customer_id) {
+      if (alreadyInitialized) {
         console.log("Usuario ya tiene suscripción en Stripe");
         return new Response(
             JSON.stringify({ message: "User already initialized" }),
@@ -132,76 +144,62 @@ serve(async (req) => {
         console.log("✅ Nuevo cliente Stripe creado:", customer.id);
       }
 
-      // 4. Verificar y cancelar suscripciones existentes
+      // 4. Reutilizar una suscripción gratuita activa si ya existe; solo
+      // crear una nueva si no hay ninguna. Nunca cancelar suscripciones
+      // existentes desde aquí: podría ser una de pago.
       const customerSubscriptions = await stripe.subscriptions.list({
         customer: customer.id,
-        limit: 10, // Obtener todas las suscripciones posibles
+        limit: 10,
       });
+      let subscription = customerSubscriptions.data.find(
+        (sub: any) =>
+          sub.status === "active" &&
+          sub.items?.data?.some(
+            (item: any) => item.price?.id === APRENDIZ_PRICE_ID
+          )
+      );
 
-      // Cancelar todas las suscripciones existentes (activas, incompletas, etc.)
-      if (customerSubscriptions.data.length > 0) {
-        console.log(`🗑️ Encontradas ${customerSubscriptions.data.length} suscripciones existentes. Cancelando...`);
-        
-        const cancelationResults: Array<{id: string, status: string, error?: string}> = [];
-        for (const existingSub of customerSubscriptions.data) {
-          if (existingSub.status !== 'canceled') {
-            try {
-              await stripe.subscriptions.cancel(existingSub.id);
-              console.log(`✅ Suscripción ${existingSub.id} cancelada exitosamente`);
-              cancelationResults.push({ id: existingSub.id, status: 'canceled' });
-            } catch (cancelError: any) {
-              console.error(`❌ Error al cancelar suscripción ${existingSub.id}:`, cancelError);
-              cancelationResults.push({ id: existingSub.id, status: 'error', error: cancelError.message });
-              
-              // Si es un error crítico, lanzar excepción
-              if (cancelError.code === 'resource_missing') {
-                console.warn(`⚠️ Suscripción ${existingSub.id} ya no existe en Stripe, continuando...`);
-              } else {
-                throw new Error(`Error crítico al cancelar suscripción ${existingSub.id}: ${cancelError.message}`);
-              }
-            }
-          } else {
-            console.log(`ℹ️ Suscripción ${existingSub.id} ya estaba cancelada`);
-            cancelationResults.push({ id: existingSub.id, status: 'already_canceled' });
-          }
+      if (!subscription) {
+        console.log("🔄 Creando suscripción gratuita en Stripe...");
+        try {
+          subscription = await stripe.subscriptions.create({
+            customer: customer.id,
+            items: [{ price: APRENDIZ_PRICE_ID }],
+            metadata: {
+              user_id: user_id,
+            },
+          });
+          console.log("✅ Nueva suscripción Stripe creada:", subscription.id);
+        } catch (subscriptionError: any) {
+          console.error("❌ Error al crear suscripción:", subscriptionError);
+          throw new Error(
+            `Error al crear suscripción: ${subscriptionError.message}`
+          );
         }
-        
-        console.log("📊 Resumen de cancelaciones:", cancelationResults);
+      } else {
+        console.log("✅ Reutilizando suscripción gratuita:", subscription.id);
       }
 
-      // 5. Crear nueva suscripción (siempre crear una nueva después de limpiar)
-      console.log("🔄 Creando nueva suscripción en Stripe...");
-      let subscription;
-      try {
-        subscription = await stripe.subscriptions.create({
-          customer: customer.id,
-          items: [{ price: APRENDIZ_PRICE_ID }],
-          metadata: {
-            user_id: user_id,
-          },
-        });
-        console.log("✅ Nueva suscripción Stripe creada:", subscription.id);
-      } catch (subscriptionError: any) {
-         console.error("❌ Error al crear nueva suscripción:", subscriptionError);
-         throw new Error(`Error al crear suscripción: ${subscriptionError.message}`);
-       }
-
-      // 4. Actualizar en Supabase
-      const { error: updateError } = await supabase
-        .from("subscriptions")
-        .upsert({
-          user_id: user_id,
-          stripe_customer_id: customer.id,
-          stripe_subscription_id: subscription.id,
-          stripe_price_id: APRENDIZ_PRICE_ID,
-          status: subscription.status,
-          plan_type: "aprendiz",
-          current_period_end: new Date(
-            subscription.current_period_end * 1000
-          ).toISOString(),
-          cancel_at_period_end: subscription.cancel_at_period_end,
-          is_active: subscription.status === "active",
-        });
+      // 5. Guardar en Supabase sobre la fila existente si la hay
+      const subscriptionRow = {
+        user_id: user_id,
+        stripe_customer_id: customer.id,
+        stripe_subscription_id: subscription.id,
+        stripe_price_id: APRENDIZ_PRICE_ID,
+        status: subscription.status,
+        plan_type: "aprendiz",
+        current_period_end: new Date(
+          subscription.current_period_end * 1000
+        ).toISOString(),
+        cancel_at_period_end: subscription.cancel_at_period_end,
+        is_active: subscription.status === "active",
+      };
+      const { error: updateError } = existingSubscription
+        ? await supabase
+            .from("subscriptions")
+            .update(subscriptionRow)
+            .eq("id", existingSubscription.id)
+        : await supabase.from("subscriptions").insert(subscriptionRow);
 
       if (updateError) {
         console.error("❌ Error al actualizar suscripción:", updateError);
