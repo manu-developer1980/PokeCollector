@@ -10,7 +10,11 @@
 
 import Stripe from "https://esm.sh/stripe@14.21.0?target=deno";
 import { createServiceClient } from "../_shared/auth.ts";
-import { isActiveStatus, resolvePlanType } from "../_shared/plans.ts";
+import {
+  isActiveStatus,
+  isPaidPlan,
+  resolvePlanType,
+} from "../_shared/plans.ts";
 
 // deno-lint-ignore no-explicit-any
 declare const Deno: any;
@@ -64,6 +68,11 @@ Deno.serve(async (req: Request) => {
               : session.subscription.id
           );
           await syncSubscription(subscription, session.metadata?.user_id);
+          // Al completar Checkout, la sub gratuita Aprendiz de
+          // initialize-user debe cancelarse también aquí: no depender de
+          // que customer.subscription.created llegue (o esté suscrito en
+          // el endpoint) antes que este evento (QA ronda 4).
+          await cancelOtherActiveSubscriptions(subscription);
         }
         break;
       }
@@ -229,6 +238,20 @@ async function syncSubscription(
     updated_at: new Date().toISOString(),
   };
 
+  // Una sola fila activa por usuario (índice único parcial ronda 2): si
+  // quedaran duplicados históricos activos, desactivarlos antes de
+  // activar esta fila o el update/insert choca con el índice y el webhook
+  // entra en bucle de reintentos 500.
+  if (values.is_active) {
+    const { error: deactivateError } = await supabase
+      .from("subscriptions")
+      .update({ is_active: false, updated_at: values.updated_at })
+      .eq("user_id", userId)
+      .eq("is_active", true)
+      .neq("id", row?.id ?? "00000000-0000-0000-0000-000000000000");
+    if (deactivateError) throw deactivateError;
+  }
+
   if (row) {
     const { error } = await supabase
       .from("subscriptions")
@@ -291,14 +314,28 @@ async function handleSubscriptionDeleted(
 async function cancelOtherActiveSubscriptions(
   subscription: Stripe.Subscription
 ): Promise<void> {
-  const customerId = customerIdOf(subscription);
-  const active = await stripe.subscriptions.list({
-    customer: customerId,
-    status: "active",
-    limit: 100,
-  });
+  // Solo una suscripción de pago puede cancelar a las demás: si se crea la
+  // gratuita Aprendiz (initialize-user) con un cliente que ya paga, no debe
+  // cancelar la de pago.
+  const price = subscription.items.data[0]?.price;
+  const planType = resolvePlanType(price?.id, price?.metadata?.plan_type);
+  if (!planType || !isPaidPlan(planType)) return;
 
-  const toCancel = active.data.filter(
+  const customerId = customerIdOf(subscription);
+  const [active, trialing] = await Promise.all([
+    stripe.subscriptions.list({
+      customer: customerId,
+      status: "active",
+      limit: 100,
+    }),
+    stripe.subscriptions.list({
+      customer: customerId,
+      status: "trialing",
+      limit: 100,
+    }),
+  ]);
+
+  const toCancel = [...active.data, ...trialing.data].filter(
     (sub: Stripe.Subscription) => sub.id !== subscription.id
   );
   for (const sub of toCancel) {

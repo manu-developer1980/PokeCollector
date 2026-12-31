@@ -149,14 +149,24 @@ export default function PokemonDashboard() {
     collectionId: "",
     collectionName: "",
   });
-  const [searchParams, setSearchParams] = useState({
-    name: "",
-    set: "",
-    types: "",
-    rarity: "",
+  // Misma forma que consume SearchFilters (searchTerm/type/set/...): antes
+  // el estado inicial era {name, types} y los campos reales se añadían al
+  // teclear, dejando la búsqueda automática con estado a medio actualizar.
+  const [searchParams, setSearchParams] = useState<any>({
+    searchTerm: "",
+    type: "all",
+    set: "all",
+    rarity: "all",
+    supertype: "all",
+    subtype: "all",
+    sortBy: "name_asc",
+    orderBy: "name",
     page: 1,
     pageSize: 20,
   });
+  // Espejo síncrono para calcular el siguiente estado sin efectos dentro
+  // del updater de setState (React puede ejecutarlo más tarde o dos veces).
+  const searchParamsRef = useRef(searchParams);
   const [searchResults, setSearchResults] = useState<PokemonCard[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [selectedCard, setSelectedCard] = useState<PokemonCard | null>(null);
@@ -225,12 +235,18 @@ export default function PokemonDashboard() {
             try {
               // Normalizar el ID de la carta antes de buscarla
               const normalizedCardId = normalizeCardId(collectionCard.card_id);
-              let cardDetails = await getCardById(normalizedCardId).catch(
-                () => null
-              );
+              // Snapshot primero: pedir el detalle a la API por cada carta
+              // de cada colección hacía la carga inicial >20 s con
+              // pokemontcg.io lento, pese a tener name/set_name/image_url
+              // guardados (QA ronda 4). Solo se pide detalle si falta
+              // snapshot; el detalle completo se carga al abrir la carta.
+              const snap = snapshotCard(collectionCard);
+              let cardDetails =
+                snap && snap.name !== normalizedCardId && collectionCard.image_url
+                  ? snap
+                  : await getCardById(normalizedCardId).catch(() => null);
               if (!cardDetails || cardDetails.name === "Card Unavailable") {
-                cardDetails =
-                  snapshotCard(collectionCard as any) || cardDetails;
+                cardDetails = snap || cardDetails;
               }
 
               if (!cardDetails) {
@@ -257,7 +273,7 @@ export default function PokemonDashboard() {
                 `Error fetching card details for ${collectionCard.card_id}:`,
                 error
               );
-              const snap = snapshotCard(collectionCard as any);
+              const snap = snapshotCard(collectionCard);
               return snap
                 ? ({
                     ...snap,
@@ -583,11 +599,14 @@ export default function PokemonDashboard() {
       const cardsWithDetails = await Promise.all(
         typedWishlistData.map(async (item) => {
           try {
-            let cardDetails = await getCardById(item.card_id).catch(
-              () => null
-            );
+            // Snapshot primero, igual que en colección (carga >20 s).
+            const snap = snapshotCard(item);
+            let cardDetails =
+              snap && item.name && item.image_url
+                ? snap
+                : await getCardById(item.card_id).catch(() => null);
             if (!cardDetails || cardDetails.name === "Card Unavailable") {
-              cardDetails = snapshotCard(item) || cardDetails;
+              cardDetails = snap || cardDetails;
             }
             if (!cardDetails) return null;
             return {
@@ -1709,40 +1728,40 @@ export default function PokemonDashboard() {
       // Invalidar cualquier respuesta en vuelo: al cambiar filtros, la
       // búsqueda anterior ya no debe pintar aunque llegue durante el debounce.
       searchSeqRef.current++;
-      setSearchParams((prevParams) => {
-        const updatedParams: any = {
-          ...prevParams,
-          ...newParams,
-        };
-        // Sin q heredado: el q construido en una búsqueda anterior quedaba
-        // en el estado y pisaba el nombre/set nuevos (resultado obsoleto de
-        // Pikachu al buscar Charmander, QA ronda 3). Solo vale el q que
-        // traiga este cambio (botón Buscar de SearchFilters).
-        if (!("q" in newParams)) {
-          delete updatedParams.q;
-        }
+      const updatedParams: any = {
+        ...searchParamsRef.current,
+        ...newParams,
+      };
+      // Sin q heredado: el q construido en una búsqueda anterior quedaba
+      // en el estado y pisaba el nombre/set nuevos (resultado obsoleto de
+      // Pikachu al buscar Charmander, QA ronda 3). Solo vale el q que
+      // traiga este cambio (botón Buscar de SearchFilters).
+      if (!("q" in newParams)) {
+        delete updatedParams.q;
+      }
+      searchParamsRef.current = updatedParams;
+      setSearchParams(updatedParams);
 
-        // Si se cambia la página, realizar la búsqueda inmediatamente
-        if ("page" in newParams) {
-          handleSearch(updatedParams);
-        } else {
-          // Para otros cambios, resetear la página a 1 y usar un debounce
-          const paramsWithResetPage = {
-            ...updatedParams,
-            page: 1,
-          };
-          
-          if (searchTimeoutRef.current) {
-            clearTimeout(searchTimeoutRef.current);
-          }
+      // Cancelar siempre el debounce pendiente: si el usuario pulsa Buscar
+      // (o cambia de página) justo tras tocar un filtro, el debounce viejo
+      // disparaba después una búsqueda automática que pisaba el resultado
+      // del botón, a veces con cero falso (QA ronda 4).
+      if (searchTimeoutRef.current) {
+        clearTimeout(searchTimeoutRef.current);
+        searchTimeoutRef.current = null;
+      }
 
-          searchTimeoutRef.current = setTimeout(() => {
-            handleSearch(paramsWithResetPage);
-          }, 500);
-        }
-
-        return updatedParams;
-      });
+      if ("page" in newParams) {
+        // Botón Buscar / paginación: búsqueda inmediata con estado completo.
+        handleSearch(updatedParams);
+      } else {
+        // Cambio de filtro: debounce con la foto completa y consistente de
+        // los filtros (nombre+set ya sincronizados en el ref).
+        const paramsWithResetPage = { ...updatedParams, page: 1 };
+        searchTimeoutRef.current = setTimeout(() => {
+          handleSearch(paramsWithResetPage);
+        }, 500);
+      }
     },
     [handleSearch]
   );
