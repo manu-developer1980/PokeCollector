@@ -43,6 +43,7 @@ export default function SignUpForm() {
   const [isLoading, setIsLoading] = useState(false);
   const [showEmailExistsModal, setShowEmailExistsModal] = useState(false);
   const [existingEmail, setExistingEmail] = useState("");
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const { toast } = useToast();
   const { signUp } = useAuth();
 
@@ -58,6 +59,7 @@ export default function SignUpForm() {
 
   const onSubmit = async (data: z.infer<ReturnType<typeof formSchema>>) => {
     setIsLoading(true);
+    setSubmitError(null);
 
     try {
       const result = await signUp(data.email, data.password, data.fullName);
@@ -68,6 +70,9 @@ export default function SignUpForm() {
           message: result.error.message,
         });
 
+        // Error visible en el propio formulario: no depender solo del toast
+        // (el Toaster no estaba montado y el fallo era silencioso, QA 2026-12-31).
+        setSubmitError(result.error.message);
         switch (result.error.code) {
           case "SERVER_ERROR":
           case "MAX_RETRIES_EXCEEDED":
@@ -125,6 +130,7 @@ export default function SignUpForm() {
       });
     } catch (error) {
       console.error(t("auth.errors.unexpectedError"), error);
+      setSubmitError(error instanceof Error ? error.message : t("auth.errors.tryAgain"));
       toast({
         title: t("auth.errors.unexpectedError"),
         description: t("auth.errors.tryAgain"),
@@ -217,6 +223,11 @@ export default function SignUpForm() {
                   </FormItem>
                 )}
               />
+              {submitError && (
+                <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                  {submitError}
+                </p>
+              )}
               <Button
                 type="submit"
                 className="w-full"

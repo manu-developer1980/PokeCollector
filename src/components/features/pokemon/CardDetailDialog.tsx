@@ -57,8 +57,16 @@ const CardDetailDialog = ({
 
       try {
         // En modo wishlist, la carta ya tiene todos los detalles
-        if (mode === "wishlist") {
+        if (mode === "wishlist" || mode === "search") {
           setCardDetails(card as PokemonCard);
+          if (mode === "search") {
+            try {
+              const details = await getCardById(card.id);
+              if (details) setCardDetails(details);
+            } catch (e) {
+              console.error("Error loading card details:", e);
+            }
+          }
         } else {
           // En modo collection, necesitamos usar card.card_id en lugar de card.id
           const cardId =

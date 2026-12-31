@@ -104,7 +104,7 @@ const SearchFilters: React.FC<SearchFiltersProps> = ({
 
     // Basic (Apprentice): only name and type
     if (type !== "all") {
-      queryParts.push(`type:${type}`);
+      queryParts.push(`types:${type}`); // campo Lucene es "types", no "type" (QA 2026-12-31)
     }
 
     // Set filter (available for all users)
@@ -236,7 +236,7 @@ const SearchFilters: React.FC<SearchFiltersProps> = ({
                 <SelectItem value="all">
                   {t("filters.allSets")}
                 </SelectItem>
-                {sets
+                {[...new Map(sets.map((s) => [s.id, s])).values()]
                   .sort((a, b) => {
                     const nameA = t(`pokemonSets.${a.id}`, a.name);
                     const nameB = t(`pokemonSets.${b.id}`, b.name);

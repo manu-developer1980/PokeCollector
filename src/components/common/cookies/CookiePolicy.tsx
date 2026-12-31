@@ -114,7 +114,7 @@ const CookiePolicy: React.FC = () => {
             <Button
               variant="outline"
               size="sm"
-              onClick={rejectAll}
+              onClick={() => { rejectAll(); closePreferences(); }}
               className="text-sm"
             >
               {t("cookies.rejectAll")}
@@ -122,7 +122,7 @@ const CookiePolicy: React.FC = () => {
             <Button
               variant="default"
               size="sm"
-              onClick={acceptAll}
+              onClick={() => { acceptAll(); closePreferences(); }}
               className="text-sm"
             >
               {t("cookies.acceptAll")}

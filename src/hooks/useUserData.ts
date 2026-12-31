@@ -97,7 +97,6 @@ export const useUserData = () => {
               full_name: user.user_metadata?.full_name || "Usuario",
               has_seen_onboarding: false,
               preferred_lang: user.user_metadata?.preferred_lang || "es",
-              token_identifier: user.id,
             };
 
             const { data: insertData, error: insertError } = await withRetry(

@@ -34,6 +34,10 @@ export default function SearchPage() {
   const { toast } = useToast();
   const [searchResults, setSearchResults] = useState<PokemonCard[]>([]);
   const [isSearching, setIsSearching] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [searchError, setSearchError] = useState(false);
+  const [lastSearchParams, setLastSearchParams] =
+    useState<PokemonCardSearchParams | null>(null);
   const [totalCount, setTotalCount] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize] = useState(20);
@@ -72,6 +76,9 @@ export default function SearchPage() {
 
   const handleSearch = async (params: PokemonCardSearchParams) => {
     setIsSearching(true);
+    setHasSearched(true);
+    setSearchError(false);
+    setLastSearchParams(params);
     try {
       const response = await searchCards({
         ...params,
@@ -82,6 +89,11 @@ export default function SearchPage() {
       setTotalCount(response.totalCount);
       setCurrentPage(params.page || 1);
     } catch (error) {
+      // searchCards ya no disfraza el error como 0 resultados: mostrar
+      // estado de error con reintento, distinto de «sin cartas».
+      setSearchError(true);
+      setSearchResults([]);
+      setTotalCount(0);
       errorHandler.handleError(error, "handleSearch", toast, t);
     } finally {
       setIsSearching(false);
@@ -241,6 +253,33 @@ export default function SearchPage() {
             {isSearching ? (
               <div className="flex justify-center items-center py-20">
                 <LoadingSpinner />
+              </div>
+            ) : searchError ? (
+              <div className="flex flex-col items-center gap-4 py-20 text-center">
+                <p className="text-gray-600">
+                  {t(
+                    "search.errors.loadFailed",
+                    "No se pudieron cargar los resultados de la búsqueda"
+                  )}
+                </p>
+                {lastSearchParams && (
+                  <button
+                    type="button"
+                    className="underline"
+                    onClick={() => handleSearch(lastSearchParams)}
+                  >
+                    {t("common.retry", "Reintentar")}
+                  </button>
+                )}
+              </div>
+            ) : !hasSearched ? (
+              <div className="flex justify-center items-center py-20 text-center">
+                <p className="text-gray-600">
+                  {t(
+                    "search.initialHint",
+                    "Escribe un nombre o ajusta los filtros y pulsa Buscar Cartas para empezar."
+                  )}
+                </p>
               </div>
             ) : (
               <CardGrid
