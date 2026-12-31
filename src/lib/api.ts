@@ -222,11 +222,14 @@ export async function searchCards(
   console.log('🔧 Circuit breaker stats:', pokemonApiCircuitBreaker.getStats());
   
   const cacheKey = PokemonCache.getSearchKey(params);
-  const cachedData = PokemonCache.get<PokemonCardSearchResponse>(cacheKey);
-
-  if (cachedData) {
+  // Solo caché fresca: PokemonCache.get() servía búsquedas de hasta 24 h
+  // aunque setSearchResult marca stale a los ~21 min, y un resultado viejo
+  // pisaba búsquedas repetidas (QA ronda 3, 2026-12-31).
+  const cachedEntry =
+    PokemonCache.getStale<PokemonCardSearchResponse>(cacheKey);
+  if (cachedEntry && !cachedEntry.isStale && cachedEntry.data.data.length > 0) {
     console.log('📦 Using cached data for search');
-    return cachedData;
+    return cachedEntry.data;
   }
 
   return deduplicateRequest(cacheKey, async () => {
@@ -234,28 +237,30 @@ export async function searchCards(
       console.log('🚀 Attempting API call through circuit breaker');
       // Try with circuit breaker
       const data = await pokemonApiCircuitBreaker.execute(async () => {
-        // Construct the 'q' parameter with all filters. El texto puede llegar
-        // como query Lucene ya construida (q, al aplicar filtros) o como
-        // término crudo (searchTerm, al teclear en la caja de búsqueda).
-        let queryString =
-          params.q ||
-          (params.searchTerm?.trim()
-            ? `name:"${params.searchTerm.trim()}*"`
-            : "");
-
-        // Add set filter to query string if specified
-        if ((params as any).set && (params as any).set !== "all" && !queryString.includes("set.id:")) {
-          const setFilter = `set.id:${(params as any).set}`;
-          queryString = queryString ? `${queryString} ${setFilter}` : setFilter;
+        // La query se construye desde los campos estructurados cuando los
+        // hay. Antes mandaba params.q, que quedaba obsoleto en el estado del
+        // dashboard al cambiar nombre/set (el merge de parámetros conservaba
+        // el q anterior): buscar Charmander en All sets devolvía el Pikachu
+        // de Base Set anterior y repetir Pikachu+Base Set daba cero falso
+        // (QA ronda 3, 2026-12-31). q solo se usa si no hay campos.
+        const p = params as any;
+        const structured: string[] = [];
+        if (params.searchTerm?.trim()) {
+          structured.push(`name:"${params.searchTerm.trim()}*"`);
         }
-
-        // Add rarity filter to query string if specified
-        if ((params as any).rarity && (params as any).rarity !== "all" && !queryString.includes("rarity:")) {
-          const rarityFilter = `rarity:"${(params as any).rarity}"`;
-          queryString = queryString
-            ? `${queryString} ${rarityFilter}`
-            : rarityFilter;
+        if (p.type && p.type !== "all") structured.push(`types:${p.type}`);
+        if (p.set && p.set !== "all") structured.push(`set.id:${p.set}`);
+        if (p.rarity && p.rarity !== "all") {
+          structured.push(`rarity:"${p.rarity}"`);
         }
+        if (p.supertype && p.supertype !== "all") {
+          structured.push(`supertype:"${p.supertype}"`);
+        }
+        if (p.subtype && p.subtype !== "all") {
+          structured.push(`subtype:"${p.subtype}"`);
+        }
+        const queryString =
+          structured.length > 0 ? structured.join(" ") : params.q || "";
 
         console.log('📡 Making API request to /pokemon/cards with query:', queryString);
         const {

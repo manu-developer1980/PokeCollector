@@ -34,6 +34,9 @@ export default function SearchPage() {
   const { toast } = useToast();
   // Altas en deseos en curso: el doble clic duplicaba filas (QA 2026-12-31)
   const wishlistInFlightRef = useRef<Set<string>>(new Set());
+  // Solo la última búsqueda pinta; una respuesta lenta anterior pisaba a la
+  // nueva (carrera QA ronda 3, igual que en el dashboard).
+  const searchSeqRef = useRef(0);
   const [searchResults, setSearchResults] = useState<PokemonCard[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
@@ -77,6 +80,7 @@ export default function SearchPage() {
   }, [currentLanguage]);
 
   const handleSearch = async (params: PokemonCardSearchParams) => {
+    const seq = ++searchSeqRef.current;
     setIsSearching(true);
     setHasSearched(true);
     setSearchError(false);
@@ -87,10 +91,12 @@ export default function SearchPage() {
         page: params.page || 1,
         pageSize: params.pageSize || 20,
       });
+      if (seq !== searchSeqRef.current) return; // respuesta obsoleta
       setSearchResults(response.data);
       setTotalCount(response.totalCount);
       setCurrentPage(params.page || 1);
     } catch (error) {
+      if (seq !== searchSeqRef.current) return;
       // searchCards ya no disfraza el error como 0 resultados: mostrar
       // estado de error con reintento, distinto de «sin cartas».
       setSearchError(true);
@@ -98,7 +104,9 @@ export default function SearchPage() {
       setTotalCount(0);
       errorHandler.handleError(error, "handleSearch", toast, t);
     } finally {
-      setIsSearching(false);
+      if (seq === searchSeqRef.current) {
+        setIsSearching(false);
+      }
     }
   };
 

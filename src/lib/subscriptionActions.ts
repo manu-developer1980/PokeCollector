@@ -80,10 +80,34 @@ export async function selectPlan(
     return { kind: "noop" };
   }
 
-  const result = await changePlan(subscription!.stripe_subscription_id!, priceId);
-  return isFreePlan
-    ? { kind: "scheduled-cancel" }
-    : { kind: "changed", planType: result.plan_type };
+  try {
+    const result = await changePlan(
+      subscription!.stripe_subscription_id!,
+      priceId
+    );
+    return isFreePlan
+      ? { kind: "scheduled-cancel" }
+      : { kind: "changed", planType: result.plan_type };
+  } catch (error) {
+    // La BD creía que había suscripción de pago pero Stripe no tiene método
+    // de pago al que cobrar («no attached payment source»): en vez de
+    // enseñar ese error, abrir Checkout para que introduzca la tarjeta
+    // (QA ronda 3, 2026-12-31). Solo en upgrade; en downgrade a gratis el
+    // error se propaga tal cual.
+    if (!isFreePlan && isMissingPaymentMethodError(error)) {
+      await startCheckout(priceId);
+      return { kind: "redirect" };
+    }
+    throw error;
+  }
+}
+
+/** Error de Stripe cuando el customer no tiene método de pago al que cobrar. */
+function isMissingPaymentMethodError(error: unknown): boolean {
+  const message = (error as Error)?.message ?? "";
+  return /no attached payment source|default payment method|missing.*payment method/i.test(
+    message
+  );
 }
 
 /** Redirige a Stripe Checkout para una primera suscripción. */
@@ -101,11 +125,15 @@ export async function startCheckout(priceId: string): Promise<void> {
 
   if (error) {
     const details = await readFunctionError(error);
-    // Carrera poco probable: la BD dice que no hay suscripción pero sí la hay.
-    // En ese caso cambiamos el plan in situ en lugar de fallar.
-    if (details.code === "SUBSCRIPTION_EXISTS" && details.subscriptionId) {
-      await changePlan(details.subscriptionId, priceId);
-      return;
+    // 409 = ya hay suscripción de PAGO activa (create-stripe-checkout ya no
+    // bloquea por la gratuita Aprendiz). No caer a changePlan a ciegas: era
+    // la ruta que intentaba cobrar a la sub gratuita y Stripe respondía
+    // «no attached payment source» sin abrir Checkout (QA ronda 3). El
+    // cambio in situ solo lo decide selectPlan con suscripción de pago.
+    if (details.code === "SUBSCRIPTION_EXISTS") {
+      throw new Error(
+        "Ya tienes una suscripción de pago activa; cambia de plan desde tu cuenta."
+      );
     }
     throw new Error(details.message);
   }
