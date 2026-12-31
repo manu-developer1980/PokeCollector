@@ -45,14 +45,6 @@ export default function Footer() {
                   {footerTranslations.resources.rules}
                 </Link>
               </li>
-              <li>
-                <Link
-                  to="#"
-                  className="text-gray-600 hover:text-red-600"
-                >
-                  {footerTranslations.resources.blog}
-                </Link>
-              </li>
             </ul>
           </div>
 
@@ -69,15 +61,6 @@ export default function Footer() {
                   {footerTranslations.company.contact}
                 </Link>
               </li>
-              <li>
-                <Link
-                  to="#"
-                  className="text-gray-600 hover:text-red-600"
-                >
-                  {footerTranslations.company.about}
-                </Link>
-              </li>
-
               <li>
                 <Link
                   to="/privacy-policy"

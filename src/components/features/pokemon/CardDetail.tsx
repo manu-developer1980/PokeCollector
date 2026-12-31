@@ -69,6 +69,7 @@ const CardDetail: React.FC<CardDetailProps> = ({
   const [isNotesModalOpen, setIsNotesModalOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const { t } = useTranslation();
 
   const handleNotesClick = (e: React.MouseEvent) => {
@@ -92,7 +93,7 @@ const CardDetail: React.FC<CardDetailProps> = ({
         // Esto evita mostrar un estado de carga si ya tenemos datos suficientes
         let initialCardData: PokemonCard | null = null;
 
-        if (mode === "wishlist" && (card as PokemonCard).images) {
+        if ((mode === "wishlist" || mode === "search") && (card as PokemonCard).images) {
           // En modo wishlist, la carta ya suele tener todos los datos necesarios
           initialCardData = card as PokemonCard;
           // Asegurarse de preservar el wishlist_id
@@ -143,7 +144,8 @@ const CardDetail: React.FC<CardDetailProps> = ({
           setCardDetails(cardWithDetails as PokemonCard);
           setLocalCard(collectionCard);
         } else {
-          // Si ya establecimos datos iniciales, no necesitamos hacer nada más en modo wishlist
+          // Con datos de la búsqueda ya se puede pintar el detalle; el fetch
+          // completo sigue en segundo plano y si falla no bloquea la UI.
           if (initialCardData && mode === "wishlist") {
             setIsLoading(false);
             return;
@@ -179,10 +181,8 @@ const CardDetail: React.FC<CardDetailProps> = ({
       } catch (error) {
         console.error("Error loading card details:", error);
         setLoadError(t("common.errorLoadingCard"));
-        // No establecemos cardDetails a null si ya tenemos datos iniciales
-        if (!cardDetails) {
-          setCardDetails(null);
-        }
+        // Si ya pintamos la carta de la búsqueda, no la borramos por un
+        // fallo del fetch de detalle: queda visible con el aviso de error.
       } finally {
         setIsLoading(false);
       }
@@ -196,7 +196,7 @@ const CardDetail: React.FC<CardDetailProps> = ({
       setIsLoading(false);
       setLoadError(null);
     }
-  }, [card, isOpen, mode, t]);
+  }, [card, isOpen, mode, t, reloadKey]);
 
   const handleRemove = (cardId: string) => {
     onRemove?.(cardId);
@@ -306,6 +306,11 @@ const CardDetail: React.FC<CardDetailProps> = ({
               <DialogDescription className="text-amber-600">
                 {loadError}
               </DialogDescription>
+            )}
+            {loadError && !isLoading && (
+              <Button onClick={() => setReloadKey((k) => k + 1)}>
+                {t("common.retry", { defaultValue: "Reintentar" })}
+              </Button>
             )}
           </DialogHeader>
         </DialogContent>

@@ -19,6 +19,9 @@ import ConfirmEmailChange from "@/components/features/auth/ConfirmEmailChange";
 import { ProtectedGoodbyeRoute } from "@/components/features/auth/ProtectedGoodbyeRoute";
 import { CookieConsentProvider } from "./contexts/CookieConsentContext";
 import CookieBanner from "./components/common/cookies/CookieBanner";
+import { Toaster } from "./components/ui/toaster";
+import { Link } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { useEffect, useState } from "react";
 
 // Lazy load heavy components for better performance
@@ -60,6 +63,17 @@ function PrivateRoute({ children }: { children: React.ReactNode }) {
   }
 
   return <>{children}</>;
+}
+
+function NotFoundPage() {
+  const { t } = useTranslation();
+  return (
+    <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 px-4 text-center">
+      <h1 className="text-4xl font-bold">404</h1>
+      <p className="text-muted-foreground">{t("common.notFound", { defaultValue: "Página no encontrada" })}</p>
+      <Link to="/" className="underline">{t("common.backHome", { defaultValue: "Volver al inicio" })}</Link>
+    </div>
+  );
 }
 
 function AppRoutes() {
@@ -287,6 +301,14 @@ function AppRoutes() {
         />
         {/* Ruta especial para la página de despedida después de eliminar la cuenta */}
         <Route
+          path="*"
+          element={
+            <MainLayout>
+              <NotFoundPage />
+            </MainLayout>
+          }
+        />
+        <Route
           path="/goodbye"
           element={
             <ProtectedGoodbyeRoute>
@@ -309,6 +331,7 @@ export default function App() {
 
              <AppRoutes />
             <CookieBanner />
+            <Toaster />
           </CookieConsentProvider>
         </AuthProvider>
       </BrowserRouter>

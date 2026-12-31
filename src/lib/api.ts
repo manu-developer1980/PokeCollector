@@ -244,13 +244,13 @@ export async function searchCards(
             : "");
 
         // Add set filter to query string if specified
-        if ((params as any).set && (params as any).set !== "all") {
+        if ((params as any).set && (params as any).set !== "all" && !queryString.includes("set.id:")) {
           const setFilter = `set.id:${(params as any).set}`;
           queryString = queryString ? `${queryString} ${setFilter}` : setFilter;
         }
 
         // Add rarity filter to query string if specified
-        if ((params as any).rarity && (params as any).rarity !== "all") {
+        if ((params as any).rarity && (params as any).rarity !== "all" && !queryString.includes("rarity:")) {
           const rarityFilter = `rarity:"${(params as any).rarity}"`;
           queryString = queryString
             ? `${queryString} ${rarityFilter}`
@@ -307,10 +307,10 @@ export async function searchCards(
         return staleData.data;
       }
 
-      // If no cache data, use mock data as last resort
-      console.warn("🔄 APIs unavailable, using mock data for search. Params:", params);
-      console.warn("🔄 Mock data will return:", mockDataService.searchCards(params));
-      return mockDataService.searchCards(params);
+      // Propagar el error: devolver mock/vacío hacía que una caída de
+      // pokemontcg.io pareciera «no hay cartas» (Pikachu, QA 2026-12-31).
+      // La UI debe mostrar estado de error con reintento, distinto de 0 resultados.
+      throw error;
     }
   });
 }
@@ -573,17 +573,10 @@ export async function getCardById(id: string): Promise<PokemonCard | null> {
         );
       }
 
-      // Try to get card from mock data
-      const mockCard = mockDataService.getCardById(normalizedId);
-      if (mockCard) {
-        console.warn(
-          `🔄 APIs unavailable, using mock data for card ${normalizedId}`
-        );
-        return mockCard;
-      }
-
-      // For other errors, return a generic placeholder
-      return createPlaceholderCard(normalizedId);
+      // Error no-404 (p. ej. 502 del upstream): propagarlo para que la UI
+      // muestre error con reintento en vez de una carta placeholder cacheada
+      // 10 min que parecía «detalle no disponible» (QA 2026-12-31).
+      throw error;
     }
   });
 }
@@ -629,12 +622,12 @@ export async function forceSearchCards(params: PokemonCardSearchParams): Promise
     const data = await pokemonApiCircuitBreaker.execute(async () => {
       let queryString = params.q || "";
 
-      if ((params as any).set && (params as any).set !== "all") {
+      if ((params as any).set && (params as any).set !== "all" && !queryString.includes("set.id:")) {
         const setFilter = `set.id:${(params as any).set}`;
         queryString = queryString ? `${queryString} ${setFilter}` : setFilter;
       }
 
-      if ((params as any).rarity && (params as any).rarity !== "all") {
+      if ((params as any).rarity && (params as any).rarity !== "all" && !queryString.includes("rarity:")) {
         const rarityFilter = `rarity:"${(params as any).rarity}"`;
         queryString = queryString ? `${queryString} ${rarityFilter}` : rarityFilter;
       }

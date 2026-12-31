@@ -75,35 +75,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
-      // Check if user exists in database
-      const { error: userError } = await supabase
-        .from("users")
-        .select("*")
-        .eq("id", authData.user.id)
-        .maybeSingle();
+      // Perfil en public.users: best-effort. Con confirmación por email
+      // pendiente no hay sesión y RLS puede rechazar el insert; eso NO debe
+      // romper el registro (la cuenta Auth ya existe). Si falta el perfil,
+      // useUserData lo crea tras el primer login.
+      if (authData.session) {
+        const { data: existingProfile, error: userError } = await supabase
+          .from("users")
+          .select("id")
+          .eq("id", authData.user.id)
+          .maybeSingle();
 
-      if (userError && userError.code === "PGRST116") {
-        // User doesn't exist, create them
-        const { error: insertError } = await supabase.from("users").insert([
-          {
-            id: authData.user.id,
-            email: email.trim().toLowerCase(),
-            full_name: fullName.trim(),
-            token_identifier: authData.user.id, // Use user ID as token identifier
-          },
-        ]);
+        if (!userError && !existingProfile) {
+          const { error: insertError } = await supabase.from("users").insert([
+            {
+              id: authData.user.id,
+              email: email.trim().toLowerCase(),
+              full_name: fullName.trim(),
+              preferred_lang: preferredLang,
+            },
+          ]);
 
-        if (insertError) {
-          console.error("Error creating user in database:", insertError);
-          return {
-            error: new Error("Error al crear el perfil de usuario") as AuthError,
-          };
+          if (insertError) {
+            console.warn(
+              "No se pudo crear el perfil en el registro; se creará tras el login:",
+              insertError
+            );
+          }
+        } else if (userError) {
+          console.warn(
+            "No se pudo verificar el perfil en el registro; se reintentará tras el login:",
+            userError
+          );
         }
-      } else if (userError) {
-        console.error("Error verifying user creation:", userError);
-        return {
-          error: new Error("Error al verificar la creación del usuario") as AuthError,
-        };
       }
 
       return { data: authData, error: null };

@@ -48,20 +48,40 @@ async function fetchUpstream(path: string): Promise<unknown> {
   const apiKey = Deno.env.get("POKEMON_TCG_API_KEY") ?? "";
   const headers: Record<string, string> = apiKey ? { "X-Api-Key": apiKey } : {};
   let lastError: unknown;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  // pokemontcg.io devuelve 500/502/503 intermitentes (verificado 2026-12-30
+  // en directo, también con queries ligeras): reintentar más y con más aire.
+  for (let attempt = 0; attempt < 5; attempt++) {
     try {
       const res = await fetch(`${API_BASE}${path}`, {
         headers,
         signal: AbortSignal.timeout(20000),
       });
-      if (!res.ok) throw new Error(`upstream ${res.status}`);
+      if (!res.ok) {
+        const err = new Error(`upstream ${res.status}`) as Error & { status?: number };
+        err.status = res.status;
+        throw err;
+      }
       return await res.json();
     } catch (err) {
+      // Un 4xx del upstream (query Lucene inválida) no se arregla reintentando.
+      const status = (err as { status?: number })?.status;
+      if (status && status >= 400 && status < 500) throw err;
       lastError = err;
-      if (attempt < 2) await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
+      if (attempt < 4) await new Promise((r) => setTimeout(r, 700 * 2 ** attempt));
     }
   }
   throw lastError;
+}
+
+// El front construye name:"Pikachu*" (comodín dentro de comillas) y
+// pokemontcg.io rechaza esa query Lucene (error determinista, verificado
+// 2026-12-30: name:"Pikachu*" → 502; name:Pikachu* → 213 cartas).
+// Normaliza campo:"término*" → campo:término* si es una palabra, y
+// campo:"término" (sin comodín) si lleva espacios, p. ej. "Mr. Mime*".
+function normalizeQuery(q: string): string {
+  return q.replace(/(\w+(?:\.\w+)?):"([^"]*)\*"/g, (_m, field, term) =>
+    /\s/.test(term) ? `${field}:"${term}"` : `${field}:${term}*`
+  );
 }
 
 Deno.serve(async (req: Request) => {
@@ -85,7 +105,7 @@ Deno.serve(async (req: Request) => {
       const p = url.searchParams;
       const queryParts: string[] = [];
       const q = p.get("q")?.trim();
-      if (q) queryParts.push(q.includes(":") ? q : `name:*${q}*`);
+      if (q) queryParts.push(q.includes(":") ? normalizeQuery(q) : `name:*${q}*`);
       const set = p.get("set");
       if (set && set !== "all") queryParts.push(`set.id:"${set}"`);
       const rarity = p.get("rarity");
@@ -96,8 +116,27 @@ Deno.serve(async (req: Request) => {
         const v = p.get(key);
         if (v) params.set(key, v);
       }
-      const data = await fetchUpstream(`/cards?${params}`);
-      return json(req, data, 200, 600);
+      const upstreamPath = `/cards?${params}`;
+      // Caché stale en el edge: si pokemontcg.io cae, servir la última
+      // respuesta buena de esta misma query antes que un 502 (que el front
+      // convierte en «No cards found»).
+      const cacheKey = new Request(`https://cache.pokecollector${upstreamPath}`);
+      let cache: Cache | null = null;
+      try { cache = await caches.open("pokemon-cards"); } catch { cache = null; }
+      try {
+        const data = await fetchUpstream(upstreamPath);
+        if (cache) {
+          const stored = new Response(JSON.stringify(data), {
+            headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=86400" },
+          });
+          await cache.put(cacheKey, stored).catch(() => {});
+        }
+        return json(req, data, 200, 600);
+      } catch (err) {
+        const stale = cache ? await cache.match(cacheKey).catch(() => undefined) : undefined;
+        if (stale) return json(req, await stale.json(), 200, 60);
+        throw err;
+      }
     }
 
     if (route.startsWith("cards/")) {
