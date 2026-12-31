@@ -130,6 +130,7 @@ export default function PokemonDashboard() {
   // respuesta lenta anterior pisaba a la nueva y daba falsos ceros).
   const searchSeqRef = useRef(0);
   const [hasSearched, setHasSearched] = useState(false);
+  const [searchError, setSearchError] = useState(false);
   // Cartas con alta en deseos en curso: el doble clic duplicaba filas.
   const wishlistInFlightRef = useRef<Set<string>>(new Set());
   const [isLoading, setIsLoading] = useState(false);
@@ -1658,6 +1659,7 @@ export default function PokemonDashboard() {
       console.log("🔍 Iniciando búsqueda con parámetros:", params);
       const seq = ++searchSeqRef.current;
       setHasSearched(true);
+      setSearchError(false);
       setIsSearching(true);
       try {
         const response = await searchCards({
@@ -1681,6 +1683,10 @@ export default function PokemonDashboard() {
         
       } catch (error) {
         if (seq !== searchSeqRef.current) return;
+        // Error visible con reintento, no cero falso «No cards found».
+        setSearchError(true);
+        setSearchResults([]);
+        setTotalCount(0);
         console.error("❌ Error searching cards:", error);
         (window as any).searchError = error;
         toast({
@@ -1700,11 +1706,21 @@ export default function PokemonDashboard() {
 
   const handleSearchParamsChange = useCallback(
     (newParams: Partial<PokemonCardSearchParams>) => {
+      // Invalidar cualquier respuesta en vuelo: al cambiar filtros, la
+      // búsqueda anterior ya no debe pintar aunque llegue durante el debounce.
+      searchSeqRef.current++;
       setSearchParams((prevParams) => {
-        const updatedParams = {
+        const updatedParams: any = {
           ...prevParams,
           ...newParams,
         };
+        // Sin q heredado: el q construido en una búsqueda anterior quedaba
+        // en el estado y pisaba el nombre/set nuevos (resultado obsoleto de
+        // Pikachu al buscar Charmander, QA ronda 3). Solo vale el q que
+        // traiga este cambio (botón Buscar de SearchFilters).
+        if (!("q" in newParams)) {
+          delete updatedParams.q;
+        }
 
         // Si se cambia la página, realizar la búsqueda inmediatamente
         if ("page" in newParams) {
@@ -1745,6 +1761,23 @@ export default function PokemonDashboard() {
         currentPage={currentPage}
         pageSize={searchParams.pageSize}
       >
+        {searchError && !isSearching ? (
+          <div className="flex flex-col items-center gap-4 py-20 text-center">
+            <p className="text-gray-600">
+              {t(
+                "search.errors.loadFailed",
+                "No se pudieron cargar los resultados de la búsqueda"
+              )}
+            </p>
+            <button
+              type="button"
+              className="underline"
+              onClick={() => handleSearch(searchParams as any)}
+            >
+              {t("common.retry", "Reintentar")}
+            </button>
+          </div>
+        ) : (
         <CardGrid
           cards={searchResults}
           emptyMessage={
@@ -1760,6 +1793,7 @@ export default function PokemonDashboard() {
           onAddToWishlist={handleAddToWishlist}
           hasPriceAlerts={PLAN_FEATURES[planType].hasPriceAlerts}
         />
+        )}
       </SearchFilters>
     </>
   );

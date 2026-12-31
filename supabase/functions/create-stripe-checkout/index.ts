@@ -1,9 +1,13 @@
 // Crea una sesión de Stripe Checkout para la PRIMERA suscripción del usuario.
 //
 // - El usuario se deriva del JWT; el body solo aporta priceId y URLs.
-// - Si el usuario ya tiene una suscripción activa devuelve 409: los cambios
-//   de plan se hacen in situ con `change-subscription` (nunca un segundo
-//   checkout, que crearía una segunda suscripción y un doble cobro).
+// - Si el usuario ya tiene una suscripción de PAGO activa devuelve 409: los
+//   cambios de plan se hacen in situ con `change-subscription` (nunca un
+//   segundo checkout, que crearía una segunda suscripción y un doble cobro).
+//   La suscripción gratuita Aprendiz que crea initialize-user NO bloquea:
+//   tratarla como activa devolvía 409, el cliente caía a change-subscription
+//   y Stripe respondía «no attached payment source» sin abrir Checkout
+//   (QA ronda 3, 2026-12-31).
 // - Reutiliza el customer de Stripe (por metadata userId o por email) para
 //   no crear duplicados.
 
@@ -14,7 +18,11 @@ import {
   getAuthenticatedUser,
   jsonResponse,
 } from "../_shared/auth.ts";
-import { isPaidPlan, resolvePlanType } from "../_shared/plans.ts";
+import {
+  isPaidPlan,
+  resolvePlanType,
+  type PlanType,
+} from "../_shared/plans.ts";
 
 // deno-lint-ignore no-explicit-any
 declare const Deno: any;
@@ -51,23 +59,32 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    // Si ya tiene una suscripción activa, el cambio de plan va por
-    // change-subscription: nunca crear una segunda suscripción.
+    // Si ya tiene una suscripción de PAGO activa, el cambio de plan va por
+    // change-subscription: nunca crear una segunda suscripción de pago.
+    // La fila Aprendiz gratuita (con IDs de Stripe de initialize-user) no
+    // cuenta: ese usuario aún no tiene método de pago y debe pasar por
+    // Checkout para introducirlo.
     const supabase = createServiceClient();
     const { data: rows } = await supabase
       .from("subscriptions")
-      .select("stripe_subscription_id, is_active")
+      .select("stripe_subscription_id, stripe_price_id, plan_type, is_active")
       .eq("user_id", user.id)
       .eq("is_active", true)
-      .not("stripe_subscription_id", "is", null)
-      .limit(1);
+      .not("stripe_subscription_id", "is", null);
 
-    if (rows && rows.length > 0) {
+    const paidRow = (rows ?? []).find((row) => {
+      const rowPlan =
+        resolvePlanType(row.stripe_price_id ?? undefined) ??
+        (row.plan_type?.toLowerCase() as PlanType | undefined);
+      return rowPlan ? isPaidPlan(rowPlan) : false;
+    });
+
+    if (paidRow) {
       return jsonResponse(
         {
-          error: "El usuario ya tiene una suscripción activa",
+          error: "El usuario ya tiene una suscripción de pago activa",
           code: "SUBSCRIPTION_EXISTS",
-          subscriptionId: rows[0].stripe_subscription_id,
+          subscriptionId: paidRow.stripe_subscription_id,
         },
         409,
         corsHeaders
