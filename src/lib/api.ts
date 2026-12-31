@@ -220,8 +220,38 @@ export async function searchCards(
 ): Promise<PokemonCardSearchResponse> {
   console.log('🔍 searchCards called with params:', params);
   console.log('🔧 Circuit breaker stats:', pokemonApiCircuitBreaker.getStats());
-  
-  const cacheKey = PokemonCache.getSearchKey(params);
+
+  // Query normalizada ANTES de la clave de caché: la búsqueda automática
+  // del dashboard (sin orderBy, con campos heredados name/types/q) y el
+  // botón Buscar (orderBy=name, q construido) pedían la misma búsqueda con
+  // claves y URLs distintas, y la automática podía pintar un cero falso
+  // que el botón corregía al instante (QA ronda 4, 2026-12-31). Con la
+  // misma query normalizada comparten caché, deduplicación y respuesta.
+  const p0 = params as any;
+  const structured0: string[] = [];
+  if (params.searchTerm?.trim()) {
+    structured0.push(`name:"${params.searchTerm.trim()}*"`);
+  }
+  if (p0.type && p0.type !== "all") structured0.push(`types:${p0.type}`);
+  if (p0.set && p0.set !== "all") structured0.push(`set.id:${p0.set}`);
+  if (p0.rarity && p0.rarity !== "all") {
+    structured0.push(`rarity:"${p0.rarity}"`);
+  }
+  if (p0.supertype && p0.supertype !== "all") {
+    structured0.push(`supertype:"${p0.supertype}"`);
+  }
+  if (p0.subtype && p0.subtype !== "all") {
+    structured0.push(`subtype:"${p0.subtype}"`);
+  }
+  const normalizedQuery =
+    structured0.length > 0 ? structured0.join(" ") : params.q || "";
+  const normalizedParams = {
+    q: normalizedQuery,
+    page: params.page || 1,
+    pageSize: params.pageSize || 20,
+    orderBy: params.orderBy || "name",
+  };
+  const cacheKey = PokemonCache.getSearchKey(normalizedParams);
   // Solo caché fresca: PokemonCache.get() servía búsquedas de hasta 24 h
   // aunque setSearchResult marca stale a los ~21 min, y un resultado viejo
   // pisaba búsquedas repetidas (QA ronda 3, 2026-12-31).
@@ -236,33 +266,8 @@ export async function searchCards(
     try {
       console.log('🚀 Attempting API call through circuit breaker');
       // Try with circuit breaker
-      const data = await pokemonApiCircuitBreaker.execute(async () => {
-        // La query se construye desde los campos estructurados cuando los
-        // hay. Antes mandaba params.q, que quedaba obsoleto en el estado del
-        // dashboard al cambiar nombre/set (el merge de parámetros conservaba
-        // el q anterior): buscar Charmander en All sets devolvía el Pikachu
-        // de Base Set anterior y repetir Pikachu+Base Set daba cero falso
-        // (QA ronda 3, 2026-12-31). q solo se usa si no hay campos.
-        const p = params as any;
-        const structured: string[] = [];
-        if (params.searchTerm?.trim()) {
-          structured.push(`name:"${params.searchTerm.trim()}*"`);
-        }
-        if (p.type && p.type !== "all") structured.push(`types:${p.type}`);
-        if (p.set && p.set !== "all") structured.push(`set.id:${p.set}`);
-        if (p.rarity && p.rarity !== "all") {
-          structured.push(`rarity:"${p.rarity}"`);
-        }
-        if (p.supertype && p.supertype !== "all") {
-          structured.push(`supertype:"${p.supertype}"`);
-        }
-        if (p.subtype && p.subtype !== "all") {
-          structured.push(`subtype:"${p.subtype}"`);
-        }
-        const queryString =
-          structured.length > 0 ? structured.join(" ") : params.q || "";
-
-        console.log('📡 Making API request to /pokemon/cards with query:', queryString);
+      const fetchOnce = async (cacheBust: boolean) => {
+        console.log('📡 Making API request to /pokemon/cards with query:', normalizedQuery);
         const {
           data,
         }: AxiosResponse<{
@@ -274,15 +279,28 @@ export async function searchCards(
         }> = await api.get("/pokemon/cards", {
           ...defaultConfig,
           params: {
-            q: queryString || undefined,
-            page: params.page,
-            pageSize: params.pageSize,
-            orderBy: params.orderBy,
+            q: normalizedQuery || undefined,
+            page: normalizedParams.page,
+            pageSize: normalizedParams.pageSize,
+            orderBy: normalizedParams.orderBy,
+            // Solo en el reintento: evita que la caché HTTP del navegador
+            // (Cache-Control 600 s de la Edge Function) devuelva el mismo
+            // vacío; la función ignora parámetros desconocidos.
+            ...(cacheBust ? { _retry: 1 } : {}),
           },
         });
         console.log('✅ API request successful, received data:', data);
         return data;
-      });
+      };
+      let data = await pokemonApiCircuitBreaker.execute(() => fetchOnce(false));
+      // pokemontcg.io/edge devuelven a veces 200 vacío intermitente para
+      // queries con resultado (Pikachu+Base Set: 0 automático, 1 al pulsar
+      // Buscar; QA ronda 4). Un único reintento con aire antes de pintar
+      // cero; un cero legítimo solo paga una segunda llamada.
+      if (!data.data || data.data.length === 0) {
+        await new Promise((r) => setTimeout(r, 800));
+        data = await pokemonApiCircuitBreaker.execute(() => fetchOnce(true));
+      }
 
       const response: PokemonCardSearchResponse = {
         data: data.data || [],
@@ -311,7 +329,9 @@ export async function searchCards(
       // Try to get stale data from cache as fallback
       const staleData =
         PokemonCache.getStale<PokemonCardSearchResponse>(cacheKey);
-      if (staleData) {
+      // Nunca servir un vacío stale como respuesta: era otra vía del cero
+      // falso sin botón Reintentar.
+      if (staleData && staleData.data.data.length > 0) {
         console.warn("⚠️ Using stale data as fallback for search");
         return staleData.data;
       }

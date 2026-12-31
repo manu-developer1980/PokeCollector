@@ -43,13 +43,18 @@ const CollectionDetail = ({
         id: collectionCard.card_id,
         name: collectionCard.name || 'Unknown Card',
         supertype: 'Pokémon',
-        number: collectionCard.set?.id || '',
+        // Antes number=set.id y CardGrid pintaba «Base base1» sin nombre
+        // útil; el número sale de la carta o del card_id (base1-43 -> 43).
+        number:
+          (collectionCard as any).number ||
+          collectionCard.card_id?.split('-').pop() ||
+          '',
         images: collectionCard.images || { small: '', large: '' },
         set: {
           id: collectionCard.set?.id || '',
           name: collectionCard.set?.name || 'Unknown Set',
           series: '',
-          printedTotal: 0,
+          printedTotal: collectionCard.set?.printedTotal || 0,
           total: 0,
           legalities: {},
           releaseDate: '',
