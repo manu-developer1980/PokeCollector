@@ -35,10 +35,25 @@ async function readFunctionError(error: unknown): Promise<{
   return { message: (error as Error)?.message ?? "Error desconocido" };
 }
 
-function hasActiveSubscription(subscription: Subscription | null): boolean {
-  return Boolean(
-    subscription?.is_active && subscription?.stripe_subscription_id
-  );
+/**
+ * Suscripción de PAGO activa. Ojo: initialize-user crea a cada usuario una
+ * suscripción Stripe del plan gratuito (Aprendiz), así que tener
+ * stripe_subscription_id NO implica tener tarjeta guardada ni plan de pago.
+ * Tratarla como activa hacía que el upgrade mostrara «se te cobrará en tu
+ * tarjeta guardada» en vez de abrir Stripe Checkout (QA 2026-12-31).
+ */
+export function hasActivePaidSubscription(
+  subscription: Subscription | null
+): boolean {
+  if (!subscription?.is_active || !subscription?.stripe_subscription_id) {
+    return false;
+  }
+  const planType = (subscription.plan_type || "").toLowerCase();
+  if (planType === "aprendiz" || planType === "free") return false;
+  if (subscription.stripe_price_id === SUBSCRIPTION_PLANS.APRENDIZ) {
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -53,7 +68,7 @@ export async function selectPlan(
 ): Promise<SelectPlanResult> {
   const isFreePlan = priceId === SUBSCRIPTION_PLANS.APRENDIZ;
 
-  if (!hasActiveSubscription(subscription)) {
+  if (!hasActivePaidSubscription(subscription)) {
     if (isFreePlan) {
       return { kind: "noop" };
     }

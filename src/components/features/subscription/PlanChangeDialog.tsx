@@ -15,7 +15,10 @@ import { DowngradeWarningModal } from "./DowngradeWarningModal";
 import { useSubscriptionStats } from "@/hooks/useSubscriptionStats";
 import { useTranslation } from "react-i18next";
 import { useSubscription } from "@/hooks/useSubscription";
-import { selectPlan } from "@/lib/subscriptionActions";
+import {
+  selectPlan,
+  hasActivePaidSubscription,
+} from "@/lib/subscriptionActions";
 
 interface PlanChangeDialogProps {
   isOpen: boolean;
@@ -41,9 +44,9 @@ export function PlanChangeDialog({
   const { stats } = useSubscriptionStats();
   const { subscription, refetchSubscription } = useSubscription();
 
-  const hasActiveSubscription = Boolean(
-    subscription?.is_active && subscription?.stripe_subscription_id
-  );
+  // Solo una suscripción de pago tiene tarjeta guardada; la gratuita de
+  // Aprendiz (con id de Stripe) debe pasar por Stripe Checkout al subir.
+  const hasActiveSubscription = hasActivePaidSubscription(subscription);
 
   const periodEndDate = subscription?.current_period_end
     ? new Date(subscription.current_period_end).toLocaleDateString()

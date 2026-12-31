@@ -681,7 +681,8 @@
     "upgradeAppliedDesc": "Ya disfrutas del plan {{plan}}. Solo se ha cobrado la parte proporcional de lo que queda del período actual.",
     "paidDowngradeAppliedDesc": "Cambio aplicado inmediatamente. No se cobrará nada más hasta la renovación del {{date}} ({{price}}€/mes).",
     "downgradeScheduledTitle": "Cambio programado",
-    "downgradeScheduledDesc": "Mantendrás tu plan actual hasta el {{date}}. Después pasarás automáticamente al plan gratuito Aprendiz."
+    "downgradeScheduledDesc": "Mantendrás tu plan actual hasta el {{date}}. Después pasarás automáticamente al plan gratuito Aprendiz.",
+    "freePlan": "Plan gratuito"
   },
   "pricing": {
     "title": "Planes y Precios",
@@ -765,7 +766,7 @@
     "featuresList": {
       "aprendiz": [
         "Hasta 50 cartas",
-        "1 colección",
+        "2 colecciones",
         "10 cartas en lista de deseos",
         "Búsqueda de cartas por nombre y tipo"
       ],

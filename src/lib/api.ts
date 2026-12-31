@@ -287,7 +287,11 @@ export async function searchCards(
         totalCount: data.totalCount || 0,
       };
 
-      PokemonCache.setSearchResult(cacheKey, response); // Use optimized cache for searches
+      // No cachear resultados vacíos: un falso cero por caída del upstream
+      // quedaba fijado 30 min aunque la API se recuperara (QA 2026-12-31).
+      if (response.data.length > 0) {
+        PokemonCache.setSearchResult(cacheKey, response);
+      }
       return response;
     } catch (error) {
       console.error("❌ Error searching cards:", error);
@@ -468,8 +472,13 @@ export async function getCardById(id: string): Promise<PokemonCard | null> {
   const cacheKey = PokemonCache.getCardKey(normalizedId);
   const cachedCard = PokemonCache.get<PokemonCard>(cacheKey);
 
-  if (cachedCard) {
+  if (cachedCard && cachedCard.name !== "Card Unavailable") {
     return cachedCard;
+  }
+  if (cachedCard) {
+    // Placeholder cacheado por una versión anterior: descartarlo y
+    // volver a pedir la carta de verdad.
+    PokemonCache.remove(cacheKey);
   }
 
   return deduplicateRequest(cacheKey, async () => {
@@ -487,13 +496,8 @@ export async function getCardById(id: string): Promise<PokemonCard | null> {
       });
 
       if (!data || !data.data) {
-        // Save in not found cards cache
-        notFoundCardsCache.add(normalizedId);
-        // Create a placeholder for cards without data
-        const placeholderCard = createPlaceholderCard(normalizedId);
-        // Save in cache to avoid future requests
-        PokemonCache.set(cacheKey, placeholderCard, 600000); // 10 minutes stale time
-        return placeholderCard;
+        // Placeholder sin cachear: la próxima visita reintenta el fetch.
+        return createPlaceholderCard(normalizedId);
       }
 
       // Check if it's an unavailable card (placeholder)
@@ -518,8 +522,6 @@ export async function getCardById(id: string): Promise<PokemonCard | null> {
           rarity: "Unknown",
         };
 
-        // Save in cache
-        PokemonCache.set(cacheKey, placeholderCard, 600000); // 10 minutes stale time
         return placeholderCard;
       }
 
@@ -536,7 +538,7 @@ export async function getCardById(id: string): Promise<PokemonCard | null> {
 
       // Try to get stale data from cache as fallback
       const staleData = PokemonCache.getStale<PokemonCard>(cacheKey);
-      if (staleData) {
+      if (staleData && staleData.data.name !== "Card Unavailable") {
         console.warn(`Using stale data as fallback for card ${normalizedId}`);
         return staleData.data;
       }
@@ -558,12 +560,9 @@ export async function getCardById(id: string): Promise<PokemonCard | null> {
           console.error(`❌ Search fallback also failed:`, searchError);
         }
         
-        notFoundCardsCache.add(normalizedId);
-        // Create a placeholder for not found cards
-        const placeholderCard = createPlaceholderCard(normalizedId);
-        // Save in cache to avoid future requests
-        PokemonCache.set(cacheKey, placeholderCard, 600000); // 10 minutes stale time
-        return placeholderCard;
+        // Sin cachear el placeholder ni marcar not-found en sesión: un
+        // 404 transitorio no debe condenar la carta (QA 2026-12-31).
+        return createPlaceholderCard(normalizedId);
       }
 
       if (process.env.NODE_ENV !== "production") {
@@ -592,7 +591,7 @@ export function clearAllCache(): void {
   PokemonCache.clearOldItems();
   // También limpiar localStorage completamente para datos de Pokemon
   Object.keys(localStorage).forEach(key => {
-    if (key.startsWith('pokemon_cache_')) {
+    if (key.startsWith('pokemon_cache_')) { // cubre v1 y v2
       localStorage.removeItem(key);
     }
   });

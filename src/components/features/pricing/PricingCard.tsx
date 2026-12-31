@@ -16,7 +16,10 @@ import { DowngradeWarningModal } from "@/components/features/subscription/Downgr
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import type { SubscriptionPlan } from "@/lib/stripe";
 import { useTranslation } from "react-i18next";
-import { selectPlan } from "@/lib/subscriptionActions";
+import {
+  selectPlan,
+  hasActivePaidSubscription,
+} from "@/lib/subscriptionActions";
 
 interface PricingCardProps {
   plan: SubscriptionPlan;
@@ -48,9 +51,9 @@ export function PricingCard({
     subscription?.plan_type?.toUpperCase() ?? "APRENDIZ"
   ) as SubscriptionPlan;
 
-  const hasActiveSubscription = Boolean(
-    subscription?.is_active && subscription?.stripe_subscription_id
-  );
+  // La suscripción gratuita de Aprendiz también tiene id de Stripe pero no
+  // tarjeta: el upgrade debe ir a Stripe Checkout, no a cargo a guardada.
+  const hasActiveSubscription = hasActivePaidSubscription(subscription);
 
   const periodEndDate = subscription?.current_period_end
     ? new Date(subscription.current_period_end).toLocaleDateString()
