@@ -75,10 +75,10 @@ export default function PricingPage() {
   ];
 
   return (
-    <div className="container py-12 space-y-8">
+    <div className="mx-auto w-full max-w-7xl space-y-10 px-4 py-12 sm:px-6 md:py-16 lg:px-8">
       <div className="text-center space-y-4">
-        <h1 className="text-4xl font-bold">{t("pricing.title")}</h1>
-        <p className="text-xl text-muted-foreground max-w-2xl mx-auto">
+        <h1 className="text-4xl font-bold tracking-tight text-slate-950 md:text-5xl">{t("pricing.title")}</h1>
+        <p className="mx-auto max-w-2xl text-xl leading-relaxed text-slate-700">
           {t("pricing.subtitle")}
         </p>
       </div>
@@ -120,9 +120,9 @@ export default function PricingPage() {
       )}
 
       {/* Eliminar el componente CheckoutFlow */}
-      {!user && (
-        <div className="mt-16 max-w-3xl mx-auto">
-          <h2 className="text-3xl font-bold text-center mb-8">
+      {(
+        <section className="mx-auto mt-16 max-w-3xl" aria-labelledby="pricing-faq">
+          <h2 id="pricing-faq" className="mb-8 text-center text-3xl font-bold text-slate-950">
             {t("pricing.faqTitle")}
           </h2>
           <Accordion
@@ -144,7 +144,7 @@ export default function PricingPage() {
               </AccordionItem>
             ))}
           </Accordion>
-        </div>
+        </section>
       )}
     </div>
   );
