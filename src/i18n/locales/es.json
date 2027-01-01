@@ -250,24 +250,24 @@
       "title": "Definiciones",
       "items": {
         "service": {
-          "term": "Servicio",
-          "definition": "El sitio web y plataforma PokéCollector operado por nosotros."
+      "term": "Servicio",
+      "definition": "El sitio web y plataforma PokéCollector operado por nosotros."
         },
         "user": {
-          "term": "Usuario",
-          "definition": "Cualquier individuo que accede o utiliza el Servicio."
+      "term": "Usuario",
+      "definition": "Cualquier individuo que accede o utiliza el Servicio."
         },
         "account": {
-          "term": "Cuenta",
-          "definition": "Una cuenta única creada para ti para acceder a nuestro Servicio o partes de nuestro Servicio."
+      "term": "Cuenta",
+      "definition": "Una cuenta única creada para ti para acceder a nuestro Servicio o partes de nuestro Servicio."
         },
         "subscription": {
-          "term": "Suscripción",
-          "definition": "El plan de pago recurrente que otorga acceso a las características premium del Servicio."
+      "term": "Suscripción",
+      "definition": "El plan de pago recurrente que otorga acceso a las características premium del Servicio."
         },
         "company": {
-          "term": "Compañía",
-          "definition": "Se refiere a PokéCollector, el operador de este Servicio."
+      "term": "Compañía",
+      "definition": "Se refiere a PokéCollector, el operador de este Servicio."
         }
       }
     },
@@ -1360,6 +1360,44 @@
     "goToNextPage": "Ir a la página siguiente"
   },
   "admin": {
+    "ops": {
+      "title": "Operaciones",
+      "forbidden": "El servidor ha rechazado el acceso: tu cuenta no tiene is_admin activo en public.users.",
+      "snapshots": "Snapshots Cardmarket",
+      "products": "Productos",
+      "stored": "almacenado",
+      "mapping": "Mapeo Cardmarket",
+      "mapped": "Mapeados",
+      "doubtful": "Dudosos (<0.9)",
+      "refresh": "Recargar",
+      "search": "Buscar",
+      "searchPlaceholder": "Buscar por email (se busca en servidor; se muestra enmascarado)",
+      "user": "Usuario",
+      "level": "Nivel",
+      "plan": "Plan / estado",
+      "active": "Activo",
+      "yes": "Sí",
+      "no": "No",
+      "activate": "Activar",
+      "deactivate": "Desactivar",
+      "cannotDeactivateAdmin": "Un admin no se desactiva desde el panel",
+      "confirmActivate": "¿Activar esta cuenta?",
+      "confirmDeactivate": "¿Desactivar esta cuenta? Quedará registrado en auditoría.",
+      "confirmAgain": "¿Seguro? Pulsa Aceptar para desactivar.",
+      "confirmLevel": "Cambiar el nivel manual (users.level). Ojo: no cambia el plan de Stripe ni la suscripción.",
+      "levelNote": "El nivel manual no cambia el plan de Stripe. Conceder/retirar admin y borrar usuarios se hace por SQL/dashboard, no desde aquí.",
+      "health": "Salud de APIs y funciones",
+      "check": "Comprobar",
+      "checking": "Comprobando…",
+      "healthHint": "Comprobación ligera bajo demanda (timeout 5 s), sin martillar las APIs.",
+      "deployed": "desplegada",
+      "notDeployed": "no responde",
+      "snapshotHistory": "Últimos snapshots",
+      "mappingQueue": "Cola de mapeo dudoso",
+      "mappingEmpty": "Aún no hay mapeos (cardmarket_product_map vacía).",
+      "setupDisabledTitle": "Configuración de admin desactivada",
+      "setupDisabledBody": "Por seguridad, los privilegios de administrador ya no se conceden desde la web. Márcalos en Supabase (SQL editor o tabla users) y entra en /admin."
+    },
     "title": "Panel de Administración",
     "loading": "Cargando panel de administración...",
     "error": "Error al cargar el panel de administración",
