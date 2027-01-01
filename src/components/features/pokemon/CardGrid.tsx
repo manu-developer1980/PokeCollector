@@ -2,6 +2,7 @@ import React from "react";
 import { PokemonCard } from "@/types/pokemon";
 import CardItem from "./CardItem";
 import { useTranslation } from "react-i18next";
+import { useCardmarketPrices } from "@/hooks/useCardmarketPrices";
 
 interface CardGridProps {
   cards: PokemonCard[];
@@ -32,6 +33,7 @@ const CardGrid = ({
   emptyMessage,
 }: CardGridProps) => {
   const { t } = useTranslation();
+  const { prices: euPrices } = useCardmarketPrices(cards.map((c) => c.id));
 
   if (cards.length === 0 && !isLoading) {
     return (
@@ -64,6 +66,7 @@ const CardGrid = ({
           onRemove={onRemove}
           actions={actions}
           showPrice={showPrice}
+          euPrice={euPrices[card.id]}
           hasPriceAlerts={hasPriceAlerts}
         />
       ))}

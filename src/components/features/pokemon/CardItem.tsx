@@ -35,6 +35,8 @@ import {
 } from "@/components/ui/dialog";
 import { useTranslation } from "react-i18next";
 import { normalizeTranslationKey, getConditionAdjustedPrice } from "@/lib/utils";
+import type { CardmarketPrice } from "@/lib/cardmarketPrices";
+import { formatEur, referencePrice } from "@/lib/priceFormat";
 
 interface CardItemProps {
   card: PokemonCard;
@@ -44,6 +46,7 @@ interface CardItemProps {
   onAddToWishlist?: (card: PokemonCard) => void;
   actions?: "collection" | "wishlist" | "search";
   showPrice?: boolean;
+  euPrice?: CardmarketPrice;
   hasPriceAlerts?: boolean;
 }
 
@@ -55,6 +58,7 @@ const CardItem = ({
   onRemove,
   actions,
   showPrice = false,
+  euPrice,
   hasPriceAlerts = false,
 }: CardItemProps) => {
   const { t } = useTranslation();
@@ -361,15 +365,28 @@ const CardItem = ({
               )}
             </div>
 
-            {/* Precio si está habilitado (Cardmarket, en euros, ajustado a la condición) */}
-            {showPrice && card.cardmarket?.prices?.averageSellPrice && (
-              <div className="text-sm font-bold text-emerald-600 mt-2">
-                {getConditionAdjustedPrice(
-                  card.cardmarket.prices.averageSellPrice,
-                  card.condition
-                ).toFixed(2)}
-                €
+            {/* Precio Cardmarket EUR: snapshot diario propio si hay
+                mapeo (con fecha/fuente); si no, el que traía la API. */}
+            {euPrice && referencePrice(euPrice) !== null ? (
+              <div className="mt-2">
+                <div className="text-sm font-bold text-emerald-600">
+                  {formatEur(referencePrice(euPrice))}
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  {t("eu.priceSource", { date: euPrice.snapshotDate })}
+                </div>
               </div>
+            ) : (
+              showPrice &&
+              card.cardmarket?.prices?.averageSellPrice && (
+                <div className="text-sm font-bold text-emerald-600 mt-2">
+                  {getConditionAdjustedPrice(
+                    card.cardmarket.prices.averageSellPrice,
+                    card.condition
+                  ).toFixed(2)}
+                  €
+                </div>
+              )
             )}
           </div>
         </CardContent>
