@@ -1,12 +1,20 @@
 import { useState, useEffect, useCallback } from "react";
 import { useAuth } from "../../supabase/auth";
 import { supabase } from "../../supabase/supabase";
+import {
+  fetchAdminOverview,
+  setUserActive,
+  setUserLevel,
+  type AdminLevel,
+} from "@/lib/adminApi";
 
 export interface AdminUser {
   id: string;
+  /** Email enmascarado: el completo ya no sale del servidor. */
   email: string;
   full_name: string | null;
   is_admin: boolean;
+  level?: string;
   last_login_at: string | null;
   login_count: number;
   is_active: boolean;
@@ -32,9 +40,9 @@ export interface AuditLog {
   action: string;
   entity_type: string;
   entity_id: string | null;
-  old_values: any;
-  new_values: any;
-  metadata: any;
+  old_values: unknown;
+  new_values: unknown;
+  metadata: unknown;
   ip_address: string | null;
   user_agent: string | null;
   created_at: string;
@@ -54,338 +62,189 @@ export interface SubscriptionOverride {
   updated_at: string;
 }
 
+/**
+ * Estado admin SOLO desde public.users (is_admin + is_active).
+ * Antes había emails hardcodeados en el front que concedían acceso al
+ * panel aunque is_admin fuese false: eliminado. El permiso real lo
+ * verifican RLS y la Edge Function `admin` en servidor; esto es solo
+ * para mostrar/ocultar UI.
+ */
 export const useAdmin = () => {
   const { user } = useAuth();
   const [isAdmin, setIsAdmin] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
 
-  // Check if current user is admin
   useEffect(() => {
+    let cancelled = false;
     const checkAdminStatus = async () => {
       if (!user) {
-        setIsAdmin(false);
-        setIsLoading(false);
+        if (!cancelled) {
+          setIsAdmin(false);
+          setIsLoading(false);
+        }
         return;
       }
-
       try {
-    
-
-        // TEMPORARY: Check if this is the known admin user
-        // Replace this with your actual admin user ID
-        const knownAdminEmails = [
-          "manu.developer1980@gmail.com",
-          "manuel.rodriguezquiros@kindredgroup.com",
-        ];
-        const isKnownAdmin = knownAdminEmails.includes(user.email || "");
-
-        if (isKnownAdmin) {
-    
-          setIsAdmin(true);
-          setError(null);
-          setIsLoading(false);
-          return;
-        }
-
-        // Check admin status using is_admin flag
-        const { data, error } = await supabase
+        const { data, error: queryError } = await supabase
           .from("users")
-          .select("is_admin")
+          .select("is_admin,is_active")
           .eq("id", user.id)
           .single();
-
-        if (error) {
-          // Error checking admin status
-          setError(error);
+        if (cancelled) return;
+        if (queryError) {
+          setError(queryError);
           setIsAdmin(false);
         } else {
-          setIsAdmin(data?.is_admin === true);
+          setIsAdmin(data?.is_admin === true && data?.is_active !== false);
           setError(null);
         }
       } catch (err) {
-        // Error in checkAdminStatus
-        setError(err instanceof Error ? err : new Error(String(err)));
-        setIsAdmin(false);
+        if (!cancelled) {
+          setError(err instanceof Error ? err : new Error(String(err)));
+          setIsAdmin(false);
+        }
       } finally {
-        setIsLoading(false);
+        if (!cancelled) setIsLoading(false);
       }
     };
-
     checkAdminStatus();
+    return () => {
+      cancelled = true;
+    };
   }, [user]);
 
-  // Get all users with pagination and filtering
   const getUsers = useCallback(
     async (
       page: number = 1,
       limit: number = 20,
       search?: string,
-      filters?: {
-        is_admin?: boolean;
-        is_active?: boolean;
-        status?: string;
+      filters?: { is_admin?: boolean; is_active?: boolean; status?: string },
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    ): Promise<{ users: any[]; total: number; page: number; limit: number; totalPages: number }> => {
+      const overview = await fetchAdminOverview(search ?? "");
+      let users = overview.users.map((u) => ({
+        id: u.id,
+        email: u.emailMasked,
+        full_name: u.fullName,
+        is_admin: u.isAdmin,
+        level: u.level,
+        is_active: u.isActive,
+        last_login_at: u.lastLoginAt,
+        login_count: u.loginCount,
+        notes: null as string | null,
+        created_at: u.createdAt,
+        updated_at: u.createdAt,
+        subscriptions: u.subscriptionStatus
+          ? [{ status: u.subscriptionStatus, plan_type: u.planType }]
+          : [],
+      }));
+      if (filters?.is_admin !== undefined) {
+        users = users.filter((u) => u.is_admin === filters.is_admin);
       }
-    ) => {
-  
-
-      // Let the RPC function handle the admin check instead of checking here
-      // This avoids the chicken-and-egg problem with RLS policies
-
-      try {
-        // Query users directly with pagination and search
-        let query = supabase
-          .from("users")
-          .select("*", { count: "exact" })
-          .range((page - 1) * limit, page * limit - 1);
-
-        if (search) {
-          query = query.ilike("email", `%${search}%`);
-        }
-
-        const { data, error, count } = await query;
-
-        if (error) {
-          throw error;
-        }
-
-        if (!data || data.length === 0) {
-          return {
-            users: [],
-            total: 0,
-            page,
-            limit,
-            totalPages: 0,
-          };
-        }
-
-        // Get the total count from the query
-        const totalCount = count || 0;
-
-        // For each user, get their subscription data
-        const usersWithDetails = await Promise.all(
-          data.map(async (user: any) => {
-            try {
-              // Get subscription data
-              const { data: subscriptions } = await supabase
-                .from("subscriptions")
-                .select("status, stripe_subscription_id")
-                .eq("user_id", user.id)
-                .limit(1);
-
-              return {
-                ...user,
-                                          subscriptions: subscriptions || [],
-              };
-            } catch (err) {
-              // Error loading details for user
-              return {
-                ...user,
-                subscriptions: [],
-              };
-            }
-          })
+      if (filters?.is_active !== undefined) {
+        users = users.filter((u) => u.is_active === filters.is_active);
+      }
+      if (filters?.status) {
+        users = users.filter((u) =>
+          u.subscriptions.some((s) => s.status === filters.status),
         );
-
-        // Apply client-side filters if needed
-        let filteredUsers = usersWithDetails;
-
-        if (filters?.is_admin !== undefined) {
-          filteredUsers = filteredUsers.filter(
-            (user) => user.is_admin === filters.is_admin
-          );
-        }
-        if (filters?.is_active !== undefined) {
-          filteredUsers = filteredUsers.filter(
-            (user) => user.is_active === filters.is_active
-          );
-        }
-        if (filters?.status) {
-          filteredUsers = filteredUsers.filter((user) =>
-            user.subscriptions.some(
-              (sub: any) => sub.status === filters.status
-            )
-          );
-        }
-
-        return {
-          users: filteredUsers,
-          total: totalCount,
-          page,
-          limit,
-          totalPages: Math.ceil(totalCount / limit),
-        };
-      } catch (err) {
-        // Error fetching users
-        throw err;
       }
+      const total = users.length;
+      const start = (page - 1) * limit;
+      return {
+        users: users.slice(start, start + limit),
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+      };
     },
-    [isAdmin]
+    [],
   );
 
-  // Get user details by ID
-  const getUserById = useCallback(
-    async (userId: string) => {
-      // Let the database RLS policies handle the admin check
+  const getUserById = useCallback(async (userId: string) => {
+    const overview = await fetchAdminOverview("");
+    const found = overview.users.find((u) => u.id === userId);
+    if (!found) throw new Error("user_not_found");
+    return {
+      id: found.id,
+      email: found.emailMasked,
+      full_name: found.fullName,
+      is_admin: found.isAdmin,
+      level: found.level,
+      is_active: found.isActive,
+      last_login_at: found.lastLoginAt,
+      login_count: found.loginCount,
+      created_at: found.createdAt,
+    };
+  }, []);
 
-      try {
-        const { data, error } = await supabase
-          .from("users")
-          .select(
-            `
-          *,
-          subscriptions(*),
-          user_statistics(*),
-          collections(id, name, created_at),
-          wishlist_cards(id, card_id, created_at)
-        `
-          )
-          .eq("id", userId)
-          .single();
-
-        if (error) {
-          throw error;
-        }
-
-        return data;
-      } catch (err) {
-        // Error fetching user details
-        throw err;
-      }
-    },
-    [isAdmin]
-  );
-
-  // Update user
+  /**
+   * Solo acciones seguras del panel (activar/desactivar y nivel
+   * manual), vía Edge Function auditada. Cambiar is_admin u otros
+   * campos desde el front ya no es posible a propósito.
+   */
   const updateUser = useCallback(
     async (userId: string, updates: Partial<AdminUser>) => {
-      // Let the database RLS policies handle the admin check
-
-      try {
-        // Get current user data for audit log
-        const { data: currentUser } = await supabase
-          .from("users")
-          .select("*")
-          .eq("id", userId)
-          .single();
-
-        // Update user
-        const { data, error } = await supabase
-          .from("users")
-          .update({
-            ...updates,
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", userId)
-          .select()
-          .single();
-
-        if (error) {
-          throw error;
-        }
-
-        // Log the action
-        await logAdminAction(
-          user!.id,
-          userId,
-          "update_user",
-          "user",
-          userId,
-          currentUser,
-          data
+      const allowed = new Set(["is_active", "level", "updated_at"]);
+      const rejected = Object.keys(updates).filter((k) => !allowed.has(k));
+      if (rejected.length > 0) {
+        throw new Error(
+          `Campos no editables desde el panel: ${rejected.join(", ")}. ` +
+            "is_admin se gestiona por SQL/dashboard.",
         );
-
-        return data;
-      } catch (err) {
-        // Error updating user
-        throw err;
       }
+      if (updates.is_active !== undefined) {
+        await setUserActive(userId, updates.is_active);
+      }
+      if (updates.level !== undefined) {
+        await setUserLevel(userId, updates.level as AdminLevel);
+      }
+      return getUserById(userId);
     },
-    [isAdmin, user]
+    [getUserById],
   );
 
-  // Delete user
-  const deleteUser = useCallback(
-    async (userId: string, reason?: string) => {
-      // Let the database RLS policies handle the admin check
+  /**
+   * Borrado desactivado: la Edge Function delete-user desplegada no
+   * está en el repo y no se puede verificar su chequeo admin.
+   */
+  const deleteUser = useCallback(async (_userId: string, _reason?: string) => {
+    throw new Error(
+      "Borrado de usuarios desactivado desde el panel (ver PR fase C). " +
+        "Desactiva la cuenta o bórrala manualmente desde Supabase.",
+    );
+  }, []);
 
-      try {
-        // Get user data for audit log
-        const { data: userData } = await supabase
-          .from("users")
-          .select("*")
-          .eq("id", userId)
-          .single();
-
-        // Call the delete-user function
-        const response = await fetch(
-          `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/delete-user`,
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`,
-            },
-            body: JSON.stringify({
-              user_id: userId,
-              admin_user_id: user!.id,
-              reason,
-            }),
-          }
-        );
-
-        if (!response.ok) {
-          const errorData = await response.json();
-          throw new Error(errorData.error || "Failed to delete user");
-        }
-
-        // Log the action
-        await logAdminAction(
-          user!.id,
-          userId,
-          "delete_user",
-          "user",
-          userId,
-          userData,
-          null,
-          { reason }
-        );
-
-        return true;
-      } catch (err) {
-        // Error deleting user
-        throw err;
-      }
-    },
-    [isAdmin, user]
-  );
-
-  // Log admin action
   const logAdminAction = useCallback(
     async (
-      adminUserId: string,
+      _adminUserId: string,
       targetUserId: string | null,
       action: string,
       entityType: string,
       entityId?: string | null,
-      oldValues?: any,
-      newValues?: any,
-      metadata?: any
+      oldValues?: unknown,
+      newValues?: unknown,
+      metadata?: unknown,
     ) => {
-      try {
-        // Log admin action to console (audit_logs table not available)
-        // Admin Action logged
-
-        return true;
-      } catch (err) {
-        // Error in logAdminAction
-        throw err;
-      }
+      // La RPC fuerza admin_user_id = auth.uid() en servidor.
+      const { error: rpcError } = await supabase.rpc("log_admin_action", {
+        admin_user_id: user?.id ?? null,
+        target_user_id: targetUserId,
+        action_type: action,
+        resource_type: entityType,
+        resource_id: entityId ?? null,
+        old_values: (oldValues ?? null) as never,
+        new_values: (newValues ?? null) as never,
+        metadata: (metadata ?? null) as never,
+      });
+      if (rpcError) throw rpcError;
+      return true;
     },
-    []
+    [user],
   );
 
-  // Get audit logs
   const getAuditLogs = useCallback(
     async (
       page: number = 1,
@@ -397,25 +256,32 @@ export const useAdmin = () => {
         entity_type?: string;
         date_from?: string;
         date_to?: string;
-      }
+      },
     ) => {
-      // Let the database RLS policies handle the admin check
-
-      try {
-        // Audit logs table not available, return empty array
-        return {
-          logs: [],
-          total: 0,
-          page,
-          limit,
-          totalPages: 0,
-        };
-      } catch (err) {
-        // Error fetching audit logs
-        throw err;
-      }
+      // Lectura directa: RLS solo deja ver audit_logs a admins.
+      let query = supabase
+        .from("audit_logs")
+        .select("*", { count: "exact" })
+        .order("created_at", { ascending: false })
+        .range((page - 1) * limit, page * limit - 1);
+      if (filters?.admin_user_id) query = query.eq("admin_user_id", filters.admin_user_id);
+      if (filters?.target_user_id) query = query.eq("target_user_id", filters.target_user_id);
+      if (filters?.action) query = query.eq("action", filters.action);
+      if (filters?.entity_type) query = query.eq("entity_type", filters.entity_type);
+      if (filters?.date_from) query = query.gte("created_at", filters.date_from);
+      if (filters?.date_to) query = query.lte("created_at", filters.date_to);
+      const { data, error: queryError, count } = await query;
+      if (queryError) throw queryError;
+      const total = count ?? 0;
+      return {
+        logs: (data ?? []) as unknown as AuditLog[],
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+      };
     },
-    [isAdmin]
+    [],
   );
 
   return {
