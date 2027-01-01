@@ -9,7 +9,13 @@ import LanguageSwitcher from "../common/LanguageSwitcher";
 // Cabecera fase B: marca neutra (sin arte oficial), navegación pública
 // visible (buscar/precios/blog) y acciones de cuenta con texto, no solo
 // iconos. La navegación interna del dashboard sigue en su sidebar.
-export default function MainHeader() {
+interface MainHeaderProps {
+  // Compatibilidad: el dashboard lo sigue pasando. La navegación pública
+  // se muestra siempre; la interna vive en la sidebar del dashboard.
+  showNavigation?: boolean;
+}
+
+export default function MainHeader(_props: MainHeaderProps = {}) {
   const { user, signOut } = useAuth();
   const { isAdmin } = useAdmin();
   const navigate = useNavigate();
