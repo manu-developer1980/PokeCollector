@@ -66,6 +66,7 @@ const CollectionDetail = ({
         condition: collectionCard.condition,
         isFirstEdition: collectionCard.is_first_edition,
         isFoil: collectionCard.is_foil,
+        language: collectionCard.language,
         notes: collectionCard.notes,
         collection_card_id: collectionCard.id // Store original ID for removal
       } as PokemonCard));
@@ -182,7 +183,7 @@ const CollectionDetail = ({
             }
           }}
           actions="collection"
-          showPrice={false}
+          showPrice={true}
         />
       ) : (
         <Card className="border-dashed border-2 border-gray-300 bg-gray-50">

@@ -1,6 +1,8 @@
 // Comprobación diaria de price_alerts: para cada carta con una alerta
-// activa, mira el precio actual de mercado (Cardmarket, vía Pokemon TCG API)
-// y manda un email si ha bajado del umbral. La llama un workflow de GitHub
+// activa, mira el precio Cardmarket EUR de nuestros snapshots diarios
+// (trend del producto mapeado vía TCGdex, fase A) y, si la carta aún
+// no tiene mapeo, el averageSellPrice de pokemontcg.io como respaldo.
+// Manda un email si ha bajado del umbral. La llama un workflow de GitHub
 // Actions una vez al día (ver .github/workflows/price-alerts-cron.yml);
 // sin JWT, la seguridad es el header X-Cron-Secret (mismo patrón que
 // stripe-webhook, que se protege con la firma de Stripe en vez de JWT).
@@ -27,6 +29,47 @@ interface PriceAlertRow {
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+interface CheckedPrice {
+  price: number;
+  source: string;
+}
+
+// Precio desde el snapshot diario propio: mapeo principal + trend.
+// Devuelve null si la carta no está mapeada o no hay precio, y el
+// llamador cae al respaldo de pokemontcg.io.
+// deno-lint-ignore no-explicit-any
+async function fetchSnapshotPrice(
+  supabase: any,
+  cardId: string
+): Promise<CheckedPrice | null> {
+  try {
+    const { data: mapRows } = await supabase
+      .from("cardmarket_product_map")
+      .select("product_id, is_primary, confidence")
+      .eq("card_id", cardId);
+    if (!mapRows || mapRows.length === 0) return null;
+    const best = [...mapRows].sort(
+      (a, b) =>
+        (b.is_primary ? 2 : 0) + (b.confidence ?? 0) -
+        ((a.is_primary ? 2 : 0) + (a.confidence ?? 0))
+    )[0];
+    const { data: latest } = await supabase
+      .from("cardmarket_price_latest")
+      .select("trend, avg30, avg, low, snapshot_date")
+      .eq("product_id", best.product_id)
+      .maybeSingle();
+    const price = latest?.trend ?? latest?.avg30 ?? latest?.avg ?? latest?.low;
+    if (typeof price !== "number") return null;
+    return {
+      price,
+      source: `Cardmarket trend ${latest.snapshot_date}`,
+    };
+  } catch (error) {
+    console.error(`Error snapshot price for ${cardId}:`, error);
+    return null;
+  }
 }
 
 async function fetchCardMarketPrice(
@@ -139,10 +182,21 @@ Deno.serve(async (req: Request) => {
       new Set(alertRows.map((alert) => alert.card_id))
     );
 
-    const priceByCardId = new Map<string, number | null>();
+    const priceByCardId = new Map<string, CheckedPrice | null>();
     for (const cardId of uniqueCardIds) {
-      priceByCardId.set(cardId, await fetchCardMarketPrice(cardId));
-      await sleep(DELAY_BETWEEN_CARDS_MS);
+      const snapshotPrice = await fetchSnapshotPrice(supabase, cardId);
+      if (snapshotPrice) {
+        priceByCardId.set(cardId, snapshotPrice);
+      } else {
+        const fallback = await fetchCardMarketPrice(cardId);
+        priceByCardId.set(
+          cardId,
+          fallback === null
+            ? null
+            : { price: fallback, source: "Cardmarket vía Pokémon TCG API" }
+        );
+        await sleep(DELAY_BETWEEN_CARDS_MS);
+      }
     }
 
     let checked = 0;
@@ -150,7 +204,8 @@ Deno.serve(async (req: Request) => {
     const now = new Date();
 
     for (const alert of alertRows) {
-      const currentPrice = priceByCardId.get(alert.card_id);
+      const checkedPrice = priceByCardId.get(alert.card_id);
+      const currentPrice = checkedPrice?.price ?? null;
       checked++;
 
       if (currentPrice == null) {
@@ -169,8 +224,10 @@ Deno.serve(async (req: Request) => {
       const shouldNotify =
         currentPrice <= alert.target_price && !alreadyNotifiedRecently;
 
-      const updates: Record<string, string> = {
+      const updates: Record<string, string | number> = {
         last_checked_at: now.toISOString(),
+        last_price: currentPrice,
+        price_source: checkedPrice?.source ?? "",
       };
 
       if (shouldNotify) {
@@ -194,7 +251,14 @@ Deno.serve(async (req: Request) => {
         }
       }
 
-      await supabase.from("price_alerts").update(updates).eq("id", alert.id);
+      const { error: updateError } = await supabase
+        .from("price_alerts")
+        .update(updates)
+        .eq("id", alert.id);
+      if (updateError) {
+        const { last_price: _lp, price_source: _ps, ...rest } = updates;
+        await supabase.from("price_alerts").update(rest).eq("id", alert.id);
+      }
     }
 
     return jsonResponse({ checked, notified }, 200, corsHeaders);

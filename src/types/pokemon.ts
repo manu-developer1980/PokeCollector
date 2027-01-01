@@ -8,6 +8,8 @@ export interface PokemonCard extends BasePokemonCard {
   isFirstEdition?: boolean;
   isFoil?: boolean;
   condition?: string;
+  // Idioma de impresión (eje europeo; el precio no es por idioma)
+  language?: string;
   // Propiedad para identificar la carta en la lista de deseos
   wishlist_id?: string;
 }
@@ -92,6 +94,7 @@ export interface CollectionCard {
   condition: string;
   is_foil: boolean;
   is_first_edition: boolean;
+  language?: string;
   notes: string;
   created_at?: string;
   updated_at?: string;
@@ -152,5 +155,7 @@ export interface PriceAlert {
   is_active: boolean;
   last_checked_at: string | null;
   last_notified_at: string | null;
+  last_price?: number | null;
+  price_source?: string | null;
   created_at: string;
 }

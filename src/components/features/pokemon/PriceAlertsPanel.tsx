@@ -59,6 +59,13 @@ export default function PriceAlertsPanel() {
               </span>
               <p className="text-sm text-muted-foreground">
                 {t("priceAlerts.targetLabel")}: {alert.target_price.toFixed(2)} €
+                {typeof alert.last_price === "number" && (
+                  <>
+                    {" · "}
+                    {t("eu.lastPrice")}: {alert.last_price.toFixed(2)} €
+                    {alert.price_source ? ` (${alert.price_source})` : ""}
+                  </>
+                )}
               </p>
             </div>
             <Button

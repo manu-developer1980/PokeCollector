@@ -23,6 +23,7 @@ import WishlistGrid from "../components/features/pokemon/WishlistGrid";
 import SetCompletionPanel from "../components/features/pokemon/SetCompletionPanel";
 import PortfolioValuePanel from "../components/features/pokemon/PortfolioValuePanel";
 import PriceAlertsPanel from "../components/features/pokemon/PriceAlertsPanel";
+import EuToolsPanel from "../components/features/pokemon/EuToolsPanel";
 import Footer from "./Footer";
 import {
   Collection,
@@ -207,21 +208,7 @@ export default function PokemonDashboard() {
       try {
         const { data, error } = await supabase
           .from("collection_cards")
-          .select(
-            `
-            id,
-            card_id,
-            quantity,
-            condition,
-            is_foil,
-            is_first_edition,
-            notes,
-            name,
-            set_name,
-            image_url,
-            created_at
-          `
-          )
+          .select("*")
           .eq("collection_id", collectionId);
 
         if (error) throw error;
@@ -265,6 +252,7 @@ export default function PokemonDashboard() {
                 condition: collectionCard.condition,
                 is_foil: collectionCard.is_foil,
                 is_first_edition: collectionCard.is_first_edition,
+                language: collectionCard.language,
                 notes: collectionCard.notes,
                 created_at: collectionCard.created_at,
               } as CollectionCard;
@@ -284,6 +272,7 @@ export default function PokemonDashboard() {
                     condition: collectionCard.condition,
                     is_foil: collectionCard.is_foil,
                     is_first_edition: collectionCard.is_first_edition,
+                    language: collectionCard.language,
                     notes: collectionCard.notes,
                     created_at: collectionCard.created_at,
                   } as CollectionCard)
@@ -896,6 +885,7 @@ export default function PokemonDashboard() {
     condition?: string;
     isFoil?: boolean;
     isFirstEdition?: boolean;
+    language?: string;
     notes?: string;
   }) => {
     // If subscription is loading, wait a moment before proceeding
@@ -968,23 +958,31 @@ export default function PokemonDashboard() {
 
         if (updateError) throw updateError;
       } else {
-        // Insertar nueva carta
-        const { error: insertError } = await supabase
+        // Insertar nueva carta. language va con reintento sin la
+        // columna para no romper antes de aplicar la migración EU.
+        const insertRow: Record<string, unknown> = {
+          collection_id: cardData.collectionId,
+          card_id: normalizedCardId,
+          quantity: cardData.quantity,
+          condition: cardData.condition,
+          is_foil: cardData.isFoil,
+          is_first_edition: cardData.isFirstEdition,
+          language: cardData.language ?? "en",
+          notes: cardData.notes,
+          name: cardData.card.name,
+          set_name: cardData.card.set?.name,
+          image_url:
+            cardData.card.images?.small || cardData.card.images?.large,
+        };
+        let { error: insertError } = await (supabase as any)
           .from("collection_cards")
-          .insert({
-            collection_id: cardData.collectionId,
-            card_id: normalizedCardId,
-            quantity: cardData.quantity,
-            condition: cardData.condition,
-            is_foil: cardData.isFoil,
-            is_first_edition: cardData.isFirstEdition,
-            notes: cardData.notes,
-            name: cardData.card.name,
-            set_name: cardData.card.set?.name,
-            image_url:
-              cardData.card.images?.small || cardData.card.images?.large,
-          });
-
+          .insert(insertRow);
+        if (insertError) {
+          delete insertRow.language;
+          ({ error: insertError } = await (supabase as any)
+            .from("collection_cards")
+            .insert(insertRow));
+        }
         if (insertError) throw insertError;
       }
 
@@ -1317,6 +1315,7 @@ export default function PokemonDashboard() {
     condition?: string;
     is_foil?: boolean;
     is_first_edition?: boolean;
+    language?: string;
     notes?: string;
   }) => {
     if (!selectedCollection) {
@@ -1324,22 +1323,33 @@ export default function PokemonDashboard() {
     }
 
     try {
-      const updateData = {
+      const updateData: Record<string, unknown> = {
         quantity: cardData.quantity,
         condition: cardData.condition,
         is_foil: cardData.is_foil,
         is_first_edition: cardData.is_first_edition,
+        language: cardData.language ?? "en",
         notes: cardData.notes,
         updated_at: new Date().toISOString(),
       };
 
-      // Obtener el card_id y actualizar en un solo paso
-      const { data: updatedCard, error: updateError } = await supabase
+      // Actualizar en un solo paso; si la columna language aún no
+      // existe (migración EU sin aplicar), reintentar sin ella.
+      let { data: updatedCard, error: updateError } = await (supabase as any)
         .from("collection_cards")
         .update(updateData)
         .eq("id", cardData.id)
         .select("*")
         .single();
+      if (updateError && updateError.code !== "PGRST116") {
+        delete updateData.language;
+        ({ data: updatedCard, error: updateError } = await (supabase as any)
+          .from("collection_cards")
+          .update(updateData)
+          .eq("id", cardData.id)
+          .select("*")
+          .single());
+      }
 
       if (updateError) {
         if (updateError.code === "PGRST116") {
@@ -1822,6 +1832,15 @@ export default function PokemonDashboard() {
       <div className="flex items-center justify-between">
         <h2 className="text-3xl font-bold">{t("wishlist.title")}</h2>
       </div>
+      <EuToolsPanel
+        collections={collections}
+        wishlistCards={wishlistCards}
+        userId={user?.id}
+        onImported={() => {
+          getCollections();
+          fetchWishlist();
+        }}
+      />
       <WishlistGrid
         cards={wishlistCards}
         onCardClick={(card) => {
@@ -1863,7 +1882,10 @@ export default function PokemonDashboard() {
     return (
       <div className="space-y-6">
         <h2 className="text-3xl font-bold">{t("setCompletion.title")}</h2>
-        <SetCompletionPanel collections={collections} />
+        <SetCompletionPanel
+          collections={collections}
+          hasPriceAlerts={PLAN_FEATURES[planType].hasPriceAlerts}
+        />
       </div>
     );
   };
@@ -1943,6 +1965,16 @@ export default function PokemonDashboard() {
             {t("collection.myCollections")}
           </h2>
         </div>
+
+        <EuToolsPanel
+          collections={collections}
+          wishlistCards={wishlistCards}
+          userId={user?.id}
+          onImported={() => {
+            getCollections();
+            fetchWishlist();
+          }}
+        />
 
         <CollectionList
           collections={collections}

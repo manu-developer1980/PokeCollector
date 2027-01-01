@@ -20,6 +20,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { CollectionCard } from "@/types/pokemon";
 import { CONDITION_MAP, CardCondition } from "@/lib/constants";
+import { CARD_LANGUAGES } from "@/lib/cardLanguages";
 import { useTranslation } from "react-i18next";
 
 interface EditCardModalProps {
@@ -32,6 +33,7 @@ interface EditCardModalProps {
     condition?: string;
     is_foil?: boolean;
     is_first_edition?: boolean;
+    language?: string;
     notes?: string;
   }) => void;
 }
@@ -46,6 +48,7 @@ const EditCardModal = ({
   const [condition, setCondition] = useState<CardCondition>("nearMint");
   const [isFoil, setIsFoil] = useState(false);
   const [isFirstEdition, setIsFirstEdition] = useState(false);
+  const [language, setLanguage] = useState("en");
   const [notes, setNotes] = useState("");
   const { t } = useTranslation();
 
@@ -55,6 +58,7 @@ const EditCardModal = ({
       setCondition((card.condition as CardCondition) || "nearMint");
       setIsFoil(card.is_foil || false);
       setIsFirstEdition(card.is_first_edition || false);
+      setLanguage(card.language || "en");
       setNotes(card.notes || "");
     }
   }, [card, isOpen]);
@@ -71,6 +75,7 @@ const EditCardModal = ({
       condition,
       is_foil: isFoil,
       is_first_edition: isFirstEdition,
+      language,
       notes: notes,
     });
 
@@ -158,6 +163,25 @@ const EditCardModal = ({
                 {t("card.firstEdition")}
               </Label>
             </div>
+          </div>
+
+          <div>
+            <Label htmlFor="language">{t("eu.language")}</Label>
+            <Select value={language} onValueChange={setLanguage}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {CARD_LANGUAGES.map((option) => (
+                  <SelectItem key={option.code} value={option.code}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {t("eu.languageNote")}
+            </p>
           </div>
 
           <div>

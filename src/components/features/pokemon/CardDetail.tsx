@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { CollectionCard, PokemonCard } from "@/types/pokemon";
 import { Edit2, Trash, Plus, Heart, FileText } from "lucide-react";
 import EditCardModal from "./EditCardModal";
+import CardmarketPricePanel from "./CardmarketPricePanel";
 import { getRarityBadgeStyle } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
 import {
@@ -546,6 +547,10 @@ const CardDetail: React.FC<CardDetailProps> = ({
                       </p>
                     </div>
                   )}
+
+                  <div className="mt-4">
+                    <CardmarketPricePanel card={cardDetails} />
+                  </div>
 
                   <div className="grid grid-cols-2 gap-4 mt-4">
                     {cardDetails.types && cardDetails.types.length > 0 && (

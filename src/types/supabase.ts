@@ -104,6 +104,7 @@ export type Database = {
           image_url: string | null
           is_first_edition: boolean | null
           is_foil: boolean | null
+          language: string
           name: string | null
           notes: string | null
           quantity: number
@@ -120,6 +121,7 @@ export type Database = {
           image_url?: string | null
           is_first_edition?: boolean | null
           is_foil?: boolean | null
+          language?: string
           name?: string | null
           notes?: string | null
           quantity?: number
@@ -136,6 +138,7 @@ export type Database = {
           image_url?: string | null
           is_first_edition?: boolean | null
           is_foil?: boolean | null
+          language?: string
           name?: string | null
           notes?: string | null
           quantity?: number
@@ -424,6 +427,10 @@ export type Database = {
           created_at: string | null
           date_added: string | null
           id: string
+          image_url: string | null
+          language: string
+          name: string | null
+          set_name: string | null
           updated_at: string | null
           user_id: string | null
         }
@@ -432,6 +439,10 @@ export type Database = {
           created_at?: string | null
           date_added?: string | null
           id?: string
+          image_url?: string | null
+          language?: string
+          name?: string | null
+          set_name?: string | null
           updated_at?: string | null
           user_id?: string | null
         }
@@ -440,6 +451,10 @@ export type Database = {
           created_at?: string | null
           date_added?: string | null
           id?: string
+          image_url?: string | null
+          language?: string
+          name?: string | null
+          set_name?: string | null
           updated_at?: string | null
           user_id?: string | null
         }
@@ -456,6 +471,8 @@ export type Database = {
           is_active: boolean
           last_checked_at: string | null
           last_notified_at: string | null
+          last_price: number | null
+          price_source: string | null
           created_at: string
           updated_at: string
         }

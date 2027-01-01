@@ -22,6 +22,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Collection, PokemonCard } from "@/types/pokemon";
 import { toast } from "@/components/ui/use-toast";
 import { useTranslation } from "react-i18next";
+import { CARD_LANGUAGES } from "@/lib/cardLanguages";
 
 interface AddToCollectionDialogProps {
   card: PokemonCard | null;
@@ -35,6 +36,7 @@ interface AddToCollectionDialogProps {
     condition?: string;
     isFoil?: boolean;
     isFirstEdition?: boolean;
+    language?: string;
     notes?: string;
   }) => void;
 }
@@ -65,6 +67,7 @@ const AddToCollectionDialog = ({
   const [isFirstEdition, setIsFirstEdition] = useState(
     DEFAULT_VALUES.isFirstEdition
   );
+  const [language, setLanguage] = useState("es");
   const [notes, setNotes] = useState(DEFAULT_VALUES.notes);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -103,6 +106,7 @@ const AddToCollectionDialog = ({
         condition,
         isFoil,
         isFirstEdition,
+        language,
         notes,
       });
 
@@ -278,6 +282,22 @@ const AddToCollectionDialog = ({
                 {t("card.firstEdition")}
               </Label>
             </div>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="language">{t("eu.language")}</Label>
+            <Select value={language} onValueChange={setLanguage}>
+              <SelectTrigger id="language">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {CARD_LANGUAGES.map((option) => (
+                  <SelectItem key={option.code} value={option.code}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           <div className="space-y-2">
