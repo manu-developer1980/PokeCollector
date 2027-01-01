@@ -1,2 +1,19 @@
 User-agent: *
-Disallow: /
+Allow: /
+Disallow: /dashboard
+Disallow: /admin
+Disallow: /admin-setup
+Disallow: /management-zone
+Disallow: /checkout
+Disallow: /checkout-success
+Disallow: /subscription-management
+Disallow: /login
+Disallow: /signup
+Disallow: /forgot-password
+Disallow: /reset-password
+Disallow: /auth/
+Disallow: /goodbye
+
+# El sitemap se genera en build (scripts/generate-sitemap.mjs) con el
+# dominio real de Netlify. Cuando el dominio definitivo esté fijado,
+# añadir aquí su URL absoluta: Sitemap: https://TU-DOMINIO/sitemap.xml

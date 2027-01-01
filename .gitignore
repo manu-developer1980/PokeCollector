@@ -34,3 +34,6 @@ backend/
 
 # Cache de diffs del CLI de Supabase
 supabase/.temp/pgdelta/
+
+# Sitemap generado en build (scripts/generate-sitemap.mjs)
+public/sitemap.xml

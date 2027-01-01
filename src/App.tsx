@@ -41,6 +41,8 @@ const GoodbyePage = lazy(() => import("./pages/GoodbyePage"));
 const AdminPanel = lazy(() => import("@/components/features/admin/AdminPanel"));
 const InitialAdminSetup = lazy(() => import("@/components/features/admin/InitialAdminSetup"));
 const ManagementZone = lazy(() => import("@/components/features/admin/ManagementZone"));
+const BlogPage = lazy(() => import("./pages/Blog"));
+const BlogPostPage = lazy(() => import("./pages/BlogPost"));
 
 function PrivateRoute({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -65,13 +67,45 @@ function PrivateRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+function PageLoading() {
+  const { t } = useTranslation();
+  return (
+    <div
+      className="flex min-h-[50vh] items-center justify-center px-4"
+      role="status"
+      aria-live="polite"
+    >
+      <span className="sr-only">{t("common.loadingPage")}</span>
+      <div
+        className="h-14 w-14 animate-spin rounded-full border-4 border-slate-200 border-t-blue-900"
+        aria-hidden="true"
+      />
+    </div>
+  );
+}
+
 function NotFoundPage() {
   const { t } = useTranslation();
   return (
-    <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 px-4 text-center">
-      <h1 className="text-4xl font-bold">404</h1>
-      <p className="text-muted-foreground">{t("common.notFound", { defaultValue: "Página no encontrada" })}</p>
-      <Link to="/" className="underline">{t("common.backHome", { defaultValue: "Volver al inicio" })}</Link>
+    <div className="mx-auto flex min-h-[60vh] w-full max-w-2xl flex-col items-center justify-center gap-4 px-4 text-center">
+      <p className="text-sm font-bold uppercase tracking-widest text-blue-900">404</p>
+      <h1 className="text-4xl font-bold text-slate-950">
+        {t("common.notFound", { defaultValue: "Página no encontrada" })}
+      </h1>
+      <p className="leading-relaxed text-slate-700">
+        {t("blog.notFoundBody")}
+      </p>
+      <div className="mt-2 flex flex-wrap justify-center gap-4 font-semibold text-blue-900">
+        <Link to="/" className="underline underline-offset-4">
+          {t("common.backHome", { defaultValue: "Volver al inicio" })}
+        </Link>
+        <Link to="/blog" className="underline underline-offset-4">
+          {t("navigation.blog")}
+        </Link>
+        <Link to="/search" className="underline underline-offset-4">
+          {t("navigation.search")}
+        </Link>
+      </div>
     </div>
   );
 }
@@ -128,6 +162,26 @@ function AppRoutes() {
             <MainLayout>
               <Suspense fallback={<div className="flex items-center justify-center min-h-screen"><div className="animate-spin rounded-full h-32 w-32 border-b-2 border-primary"></div></div>}>
                 <SearchPage />
+              </Suspense>
+            </MainLayout>
+          }
+        />
+        <Route
+          path="/blog"
+          element={
+            <MainLayout>
+              <Suspense fallback={<PageLoading />}>
+                <BlogPage />
+              </Suspense>
+            </MainLayout>
+          }
+        />
+        <Route
+          path="/blog/:slug"
+          element={
+            <MainLayout>
+              <Suspense fallback={<PageLoading />}>
+                <BlogPostPage />
               </Suspense>
             </MainLayout>
           }
@@ -299,15 +353,7 @@ function AppRoutes() {
             </PrivateRoute>
           }
         />
-        {/* Ruta especial para la página de despedida después de eliminar la cuenta */}
-        <Route
-          path="*"
-          element={
-            <MainLayout>
-              <NotFoundPage />
-            </MainLayout>
-          }
-        />
+        {/* Despedida tras eliminar la cuenta: antes de * o queda inalcanzable */}
         <Route
           path="/goodbye"
           element={
@@ -317,6 +363,14 @@ function AppRoutes() {
             </ProtectedGoodbyeRoute>
           }
         />
+        <Route
+          path="*"
+          element={
+            <MainLayout>
+              <NotFoundPage />
+            </MainLayout>
+          }
+        />
       </Routes>
     </div>
   );
@@ -324,7 +378,7 @@ function AppRoutes() {
 
 export default function App() {
   return (
-    <Suspense fallback={<div>Loading...</div>}>
+    <Suspense fallback={<PageLoading />}>
       <BrowserRouter>
         <AuthProvider>
           <CookieConsentProvider>

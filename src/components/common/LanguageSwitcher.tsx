@@ -12,7 +12,7 @@ import { useAuth } from "../../../supabase/auth";
 import { useToast } from "@/components/ui/use-toast";
 
 const LanguageSwitcher = () => {
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const { toast } = useToast();
 
@@ -45,9 +45,10 @@ const LanguageSwitcher = () => {
         <Button
           variant="ghost"
           size="icon"
+          aria-label={t("navigation.changeLanguage")}
+          title={t("navigation.changeLanguage")}
         >
-          <Globe className="h-5 w-5" />
-          <span className="sr-only">Change language</span>
+          <Globe className="h-5 w-5" aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">

@@ -251,11 +251,11 @@ export default function SearchPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-yellow-50 to-red-50">
-      <div className="container mx-auto max-w-7xl pt-24 px-4 sm:px-6 lg:px-8">
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold mb-2">{t("search.title")}</h1>
-          <p className="text-gray-600">
+    <div className="w-full bg-white">
+      <div className="mx-auto w-full max-w-7xl px-4 py-10 sm:px-6 md:py-14 lg:px-8">
+        <div className="mb-8 max-w-3xl">
+          <h1 className="mb-2 text-3xl font-bold tracking-tight text-slate-950 md:text-4xl">{t("search.title")}</h1>
+          <p className="text-lg leading-relaxed text-slate-700">
             {t(
               "search.description",
               "Busca entre miles de cartas y encuentra las que necesitas para tu colección"
@@ -276,12 +276,12 @@ export default function SearchPage() {
             onAddToWishlist={handleAddToWishlist}
           >
             {isSearching ? (
-              <div className="flex justify-center items-center py-20">
+              <div className="flex items-center justify-center py-20" role="status" aria-live="polite">
                 <LoadingSpinner />
               </div>
             ) : searchError ? (
-              <div className="flex flex-col items-center gap-4 py-20 text-center">
-                <p className="text-gray-600">
+              <div className="flex flex-col items-center gap-4 rounded-2xl border border-red-200 bg-red-50 px-6 py-16 text-center" role="alert">
+                <p className="font-medium text-red-900">
                   {t(
                     "search.errors.loadFailed",
                     "No se pudieron cargar los resultados de la búsqueda"
@@ -290,7 +290,7 @@ export default function SearchPage() {
                 {lastSearchParams && (
                   <button
                     type="button"
-                    className="underline"
+                    className="rounded-md bg-blue-950 px-5 py-2.5 font-semibold text-white hover:bg-blue-900"
                     onClick={() => handleSearch(lastSearchParams)}
                   >
                     {t("common.retry", "Reintentar")}
@@ -298,8 +298,8 @@ export default function SearchPage() {
                 )}
               </div>
             ) : !hasSearched ? (
-              <div className="flex justify-center items-center py-20 text-center">
-                <p className="text-gray-600">
+              <div className="flex items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-6 py-16 text-center">
+                <p className="max-w-xl leading-relaxed text-slate-700">
                   {t(
                     "search.initialHint",
                     "Escribe un nombre o ajusta los filtros y pulsa Buscar Cartas para empezar."

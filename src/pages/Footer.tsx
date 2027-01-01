@@ -1,116 +1,138 @@
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { Layers } from "lucide-react";
 import footerEs from "../i18n/locales/footer/es.json";
 import footerEn from "../i18n/locales/footer/en.json";
 import { useCookieConsent } from "@/hooks/useCookieConsent";
 
+// Footer fase B: marca neutra, enlaces a blog/precios/búsqueda y
+// disclaimer de no afiliación siempre visible.
 export default function Footer() {
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { openPreferences } = useCookieConsent();
+  const footer = i18n.language === "es" ? footerEs : footerEn;
 
-  // Seleccionar las traducciones según el idioma actual
-  const footerTranslations = i18n.language === "es" ? footerEs : footerEn;
+  const linkClass =
+    "text-slate-700 transition-colors hover:text-blue-950 hover:underline";
 
   return (
-    <footer className="bg-white border-t border-gray-200 py-12">
-      <div className="container px-4 mx-auto">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
+    <footer className="border-t border-slate-200 bg-slate-50">
+      <div className="mx-auto w-full max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
+        <div className="grid gap-10 md:grid-cols-2 lg:grid-cols-4">
           <div>
             <Link
               to="/"
-              className="font-bold text-xl flex items-center mb-4 text-red-600"
+              className="flex items-center gap-2.5 text-xl font-bold tracking-tight text-slate-950"
             >
-              <img
-                src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/poke-ball.png"
-                alt="Pokeball"
-                className="h-6 w-6 mr-2"
-              />
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-950 text-amber-400">
+                <Layers className="h-5 w-5" aria-hidden="true" />
+              </span>
               PokéCollector
             </Link>
-            <p className="text-gray-600 mb-4">
-              {footerTranslations.description}
+            <p className="mt-4 leading-relaxed text-slate-700">
+              {footer.description}
             </p>
           </div>
 
-          <div>
-            <h3 className="font-medium text-lg mb-4 text-gray-900">
-              {footerTranslations.resources.title}
-            </h3>
-            <ul className="space-y-3">
+          <nav aria-label={footer.resources.title}>
+            <h2 className="text-base font-bold text-slate-950">
+              {footer.resources.title}
+            </h2>
+            <ul className="mt-4 space-y-3">
               <li>
-                <Link
-                  to="/rules"
-                  className="text-gray-600 hover:text-red-600"
-                >
-                  {footerTranslations.resources.rules}
+                <Link to="/blog" className={linkClass}>
+                  {footer.resources.blog}
+                </Link>
+              </li>
+              <li>
+                <Link to="/search" className={linkClass}>
+                  {footer.features.cardSearch}
+                </Link>
+              </li>
+              <li>
+                <Link to="/pricing" className={linkClass}>
+                  {t("navigation.pricing")}
+                </Link>
+              </li>
+              <li>
+                <Link to="/rules" className={linkClass}>
+                  {footer.resources.rules}
                 </Link>
               </li>
             </ul>
-          </div>
+          </nav>
 
-          <div>
-            <h3 className="font-medium text-lg mb-4 text-gray-900">
-              {footerTranslations.company.title}
-            </h3>
-            <ul className="space-y-3">
+          <nav aria-label={footer.company.title}>
+            <h2 className="text-base font-bold text-slate-950">
+              {footer.company.title}
+            </h2>
+            <ul className="mt-4 space-y-3">
               <li>
-                <Link
-                  to="/contact"
-                  className="text-gray-600 hover:text-red-600"
-                >
-                  {footerTranslations.company.contact}
+                <Link to="/contact" className={linkClass}>
+                  {footer.company.contact}
                 </Link>
               </li>
               <li>
-                <Link
-                  to="/privacy-policy"
-                  className="text-gray-600 hover:text-red-600"
-                >
-                  {footerTranslations.company.privacy}
+                <Link to="/privacy-policy" className={linkClass}>
+                  {footer.company.privacy}
                 </Link>
               </li>
               <li>
-                <Link
-                  to="/cookie-policy"
-                  className="text-gray-600 hover:text-red-600"
-                >
-                  {footerTranslations.company.cookiePolicy}
+                <Link to="/cookie-policy" className={linkClass}>
+                  {footer.company.cookiePolicy}
                 </Link>
               </li>
               <li>
                 <button
+                  type="button"
                   onClick={openPreferences}
-                  className="text-gray-600 hover:text-red-600 text-left w-full"
+                  className={`${linkClass} text-left`}
                 >
-                  {footerTranslations.company.manageCookies}
+                  {footer.company.manageCookies}
                 </button>
               </li>
               <li>
-                <Link
-                  to="/terms-of-service"
-                  className="text-gray-600 hover:text-red-600"
-                >
-                  {footerTranslations.company.terms}
+                <Link to="/terms-of-service" className={linkClass}>
+                  {footer.company.terms}
                 </Link>
               </li>
               <li>
-                <Link
-                  to="/legal-notice"
-                  className="text-gray-600 hover:text-red-600"
-                >
-                  {footerTranslations.company.legalNotice}
+                <Link to="/legal-notice" className={linkClass}>
+                  {footer.company.legalNotice}
+                </Link>
+              </li>
+            </ul>
+          </nav>
+
+          <div>
+            <h2 className="text-base font-bold text-slate-950">
+              {footer.features.title}
+            </h2>
+            <ul className="mt-4 space-y-3">
+              <li>
+                <Link to="/dashboard" className={linkClass}>
+                  {footer.features.collectionManagement}
+                </Link>
+              </li>
+              <li>
+                <Link to="/dashboard" className={linkClass}>
+                  {footer.features.wishlist}
+                </Link>
+              </li>
+              <li>
+                <Link to="/signup" className={linkClass}>
+                  {t("auth.signup")}
                 </Link>
               </li>
             </ul>
           </div>
         </div>
 
-        <div className="mt-12 pt-8 border-t border-gray-200 text-center text-gray-600">
+        <div className="mt-12 border-t border-slate-200 pt-8 text-sm text-slate-600">
           <p>
-            © {new Date().getFullYear()} PokéCollector.{" "}
-            {footerTranslations.copyright}
+            © {new Date().getFullYear()} PokéCollector. {footer.copyright}
           </p>
-          <p className="mt-2 text-sm">{footerTranslations.disclaimer}</p>
+          <p className="mt-2 leading-relaxed">{footer.disclaimer}</p>
         </div>
       </div>
     </footer>
