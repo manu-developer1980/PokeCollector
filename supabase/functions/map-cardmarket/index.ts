@@ -20,6 +20,7 @@
 
 import { createServiceClient } from "../_shared/auth.ts";
 import {
+  dedupeMapRows,
   mapRowsForCard,
   type MapRow,
   type TcgdexCard,
@@ -120,6 +121,9 @@ Deno.serve(async (req: Request) => {
       rows.push(...cardRows);
     }
 
+    const dedupedRows = dedupeMapRows(rows);
+    rows.length = 0;
+    rows.push(...dedupedRows);
     const primary = rows.filter((r) => r.is_primary).length;
     const needsReview = rows.filter((r) => r.review_status === "needs_review");
 

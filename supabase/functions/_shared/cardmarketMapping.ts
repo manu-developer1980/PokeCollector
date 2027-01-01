@@ -187,3 +187,29 @@ export function mapRowsForCard(card: TcgdexCard, tcgdexSetId: string): MapRow[] 
 
   return rows;
 }
+
+/**
+ * Un mismo product_id puede aparecer en varias cartas/variantes del
+ * mismo set (reprints y variantes que Cardmarket agrupa). La PK es
+ * product_id y Postgres rechaza un upsert con la misma fila dos veces,
+ * así que se deduplica antes de escribir: gana principal sobre
+ * variante y mayor confianza; si dos cartas distintas reclaman el
+ * producto como principal, la fila queda en cola de revisión.
+ */
+export function dedupeMapRows(rows: MapRow[]): MapRow[] {
+  const byProduct = new Map<number, MapRow>();
+  for (const row of rows) {
+    const current = byProduct.get(row.product_id);
+    if (!current) { byProduct.set(row.product_id, { ...row }); continue; }
+    const rowScore = (row.is_primary ? 2 : 0) + row.confidence;
+    const currentScore = (current.is_primary ? 2 : 0) + current.confidence;
+    const winner = rowScore > currentScore ? { ...row } : current;
+    if (row.is_primary && current.is_primary && row.tcgdex_id !== current.tcgdex_id) {
+      winner.review_status = "needs_review";
+      winner.confidence = Math.min(winner.confidence, 0.6);
+      winner.notes = "product_id compartido por varias cartas; revisar card_id";
+    }
+    byProduct.set(row.product_id, winner);
+  }
+  return [...byProduct.values()];
+}
