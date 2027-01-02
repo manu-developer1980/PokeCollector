@@ -105,7 +105,58 @@ function canonicalType(value: string): string {
     normalized.replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+
+// Búsqueda afinada (migración 20270102180000): prefijo de palabra
+// sobre nombre EN/ES + alias, exacto primero y Pocket fuera de la
+// búsqueda general. La RPC hace ranking + filtros + paginación en
+// una consulta; el fallback de abajo solo cubre el hueco si la
+// función se despliega antes que la migración.
 async function catalogSearch(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  params: URLSearchParams,
+): Promise<Json> {
+  const page = Math.max(1, Number(params.get("page") ?? 1) || 1);
+  const pageSize = Math.min(250, Math.max(1, Number(params.get("pageSize") ?? 20) || 20));
+  const parsed = parseCatalogQuery(params.get("q") ?? "");
+  const setParam = params.get("set");
+  if (setParam && setParam !== "all") parsed.setId = setParam;
+  const rarityParam = params.get("rarity");
+  if (rarityParam && rarityParam !== "all") parsed.rarity = rarityParam;
+
+  const { data, error } = await supabase.rpc("search_catalog_cards", {
+    p_name: parsed.name ? normalizeSearchText(parsed.name) : null,
+    p_types: parsed.types.map(canonicalType),
+    p_set_id: parsed.setId ?? null,
+    p_rarity: parsed.rarity ?? null,
+    p_supertype: parsed.supertype
+      ? (normalizeSearchText(parsed.supertype) === "pokemon" ? "Pokémon" : parsed.supertype)
+      : null,
+    p_subtype: parsed.subtype
+      ? parsed.subtype.replace(/^stage([12])$/i, "Stage $1")
+      : null,
+    p_id: parsed.id ?? null,
+    p_order_by: params.get("orderBy") ?? "name",
+    p_page: page,
+    p_page_size: pageSize,
+  });
+  if (error) {
+    // Migración aún sin aplicar: búsqueda anterior, sin ranking.
+    const fallback = await catalogSearchFallback(supabase, params);
+    return { ...fallback, source: "tcgdex-catalog-fallback" };
+  }
+  const cards = (data ?? []).map((row: { payload: Json }) => row.payload);
+  return {
+    data: cards,
+    page,
+    pageSize,
+    count: cards.length,
+    totalCount: Number(data?.[0]?.total_count ?? cards.length),
+    source: "tcgdex-catalog",
+  };
+}
+
+async function catalogSearchFallback(
   // deno-lint-ignore no-explicit-any
   supabase: any,
   params: URLSearchParams,

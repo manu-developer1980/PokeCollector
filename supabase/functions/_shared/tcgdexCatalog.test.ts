@@ -4,6 +4,9 @@
 
 import {
   aliasesFor,
+  buildNameSearchText,
+  isPocketSeries,
+  nameMatchRank,
   legacyRarity,
   mergeCatalogCard,
   normalizeSearchText,
@@ -93,4 +96,50 @@ Deno.test("parseo de query Lucene del front", () => {
   );
   assertEquals(parseCatalogQuery("id:base1-43"), { types: [], id: "base1-43" }, "id");
   assertEquals(parseCatalogQuery("Bola Veloz"), { types: [], name: "Bola Veloz" }, "texto libre");
+});
+
+Deno.test("búsqueda por palabra: Abra no encuentra Kadabra", () => {
+  assertEquals(nameMatchRank(buildNameSearchText("Abra", "Abra", []), "abra"), 0, "Abra exacto");
+  assertEquals(nameMatchRank(buildNameSearchText("Kadabra", "Kadabra", []), "abra"), null, "Kadabra fuera");
+  assertEquals(nameMatchRank(buildNameSearchText("Kadabra", null, []), "kada"), 1, "prefijo Kadabra");
+});
+
+Deno.test("ranking: exacto antes que empieza-por y prefijo", () => {
+  const pikachu = buildNameSearchText("Pikachu", "Pikachu", []);
+  const detective = buildNameSearchText("Detective Pikachu", "Detective Pikachu", []);
+  const vmax = buildNameSearchText("Pikachu VMAX", "Pikachu VMAX", []);
+  assertEquals(nameMatchRank(pikachu, "Pikachu"), 0, "Pikachu exacto");
+  assertEquals(nameMatchRank(vmax, "Pikachu"), 1, "Pikachu VMAX empieza por");
+  assertEquals(nameMatchRank(detective, "Pikachu"), 2, "Detective Pikachu palabra");
+  assertEquals(nameMatchRank(pikachu, "pika"), 1, "prefijo pika");
+});
+
+Deno.test("alias ES intactos: Poción, Bola Veloz, Investigación", () => {
+  const potion = buildNameSearchText("Potion", "Poción", aliasesFor("Potion", "Poción"));
+  assertEquals(nameMatchRank(potion, "Poción"), 0, "Poción exacta");
+  assertEquals(nameMatchRank(potion, "pocion"), 0, "Poción sin acento");
+  const quickBall = buildNameSearchText("Quick Ball", "Bola Veloz", aliasesFor("Quick Ball", null));
+  assertEquals(nameMatchRank(quickBall, "Bola Veloz"), 0, "Bola Veloz exacta");
+  const research = buildNameSearchText(
+    "Professor's Research",
+    "Investigación de Profesores",
+    aliasesFor("Professor's Research", null),
+  );
+  assertEquals(nameMatchRank(research, "Investigación de Profesores"), 0, "Investigación exacta");
+  assertEquals(nameMatchRank(research, "investigacion"), 1, "Investigación prefijo frase");
+});
+
+Deno.test("Pocket se marca por serie, no por nombre de set", () => {
+  assertEquals(isPocketSeries("Pokémon TCG Pocket"), true, "serie Pocket");
+  assertEquals(isPocketSeries("Scarlet & Violet"), false, "serie física");
+  assertEquals(isPocketSeries(null), false, "sin serie");
+  const { row } = mergeCatalogCard(
+    { ...abraEn, id: "A1-001", localId: "001", name: "Pikachu" },
+    null,
+    { id: "A1", name: "Genetic Apex", serie: { id: "tcgp", name: "Pokémon TCG Pocket" }, cardCount: { official: 226, total: 286 } },
+    null,
+    "2027-01-02T00:00:00Z",
+  );
+  assertEquals(row.is_pocket, true, "carta Pocket marcada");
+  assertEquals(row.name_search_text, "pikachu", "name_search_text sin set");
 });

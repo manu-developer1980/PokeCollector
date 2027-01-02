@@ -119,3 +119,29 @@ recientes: no se usa como fuente.
 - **Tamaño**: ~20k filas con payload jsonb; sin drama para Supabase.
   El refresco completo tarda días en rotación; una expansión nueva
   entra en el siguiente ciclo diario o a mano con el script.
+
+## Búsqueda afinada (2027-01-02, PR posterior)
+
+Medido en producción: «Pikachu» daba 351 cartas porque `search_text`
+incluye el nombre de la expansión (Detective Pikachu y trainer kits
+enteros entraban por el set) y TCG Pocket suma cartas digitales;
+«Abra» en Base Set daba 2 porque Kadabra contiene «abra».
+
+- `name_search_text`: solo nombre EN + ES + alias, segmentos únicos.
+  Coincidencia por **prefijo de palabra**, no substring: «abra» ya
+  no encuentra Kadabra y «pika» sigue encontrando Pikachu.
+- **Ranking**: nombre/alias exacto primero, luego empieza-por, luego
+  prefijo de palabra; el orden del front se aplica dentro de cada
+  rango. RPC `search_catalog_cards` (solo service role).
+- **Pocket**: criterio documentado — fuera de la búsqueda general
+  (digital, sin precio Cardmarket ni hueco físico que completar),
+  dentro si se filtra por una expansión Pocket o se busca por id.
+  El catálogo no se borra: 2.480 cartas Pocket siguen sincronizadas.
+- Conteos estimados con la lógica nueva sobre el catálogo de hoy:
+  Pikachu 351 → 230, Abra+Base 2 → 1, Poción 59 → 53,
+  Bola Veloz 6 → 6, Investigación de Profesores 29 → 28.
+- Post-merge: aplicar migración `20270102180000_busqueda_catalogo.sql`
+  (backfill incluido, sin re-sincronizar) y redesplegar `pokemon` y
+  `sync-catalog` (esta última para que las expansiones nuevas nazcan
+  con `name_search_text`/`is_pocket`). Si `pokemon` se despliega
+  antes que la migración, cae a la búsqueda anterior sin ranking.
