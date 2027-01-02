@@ -32,6 +32,7 @@ export interface CatalogSetRow {
   legal_standard: boolean | null;
   legal_expanded: boolean | null;
   card_count: number;
+  is_pocket: boolean;
   synced_at: string;
 }
 
@@ -56,6 +57,9 @@ export interface CatalogCardRow {
   artist: string | null;
   hp: string | null;
   search_text: string;
+  /** Solo nombres EN/ES + alias, segmentos separados por " | ". */
+  name_search_text: string;
+  is_pocket: boolean;
   aliases: string[];
   payload: Json;
   source_updated_at: string | null;
@@ -71,6 +75,55 @@ export function normalizeSearchText(value: string): string {
     .replace(/[^a-z0-9]+/g, " ")
     .trim()
     .replace(/\s+/g, " ");
+}
+
+/**
+ * Serie TCG Pocket: cartas digitales sin equivalente físico ni precio
+ * Cardmarket. Criterio (2027-01-02): quedan en el catálogo y en el
+ * detalle, pero fuera de la búsqueda general; solo salen si se filtra
+ * explícitamente por una expansión Pocket o se busca por id.
+ */
+export function isPocketSeries(seriesName: string | null | undefined): boolean {
+  return normalizeSearchText(seriesName ?? "") === "pokemon tcg pocket";
+}
+
+/**
+ * Texto buscable por nombre: segmentos únicos nombre EN, nombre ES y
+ * alias, normalizados y separados por " | ". Sin nombre de set ni ids:
+ * eso metía, p. ej., todo Detective Pikachu al buscar «Pikachu»
+ * (351 resultados frente a 246 por nombre, medido 2027-01-02).
+ */
+export function buildNameSearchText(
+  nameEn: string,
+  nameEs: string | null,
+  aliases: string[],
+): string {
+  const segments = new Set<string>();
+  for (const value of [nameEn, nameEs ?? "", ...aliases]) {
+    const normalized = normalizeSearchText(value);
+    if (normalized) segments.add(normalized);
+  }
+  return [...segments].join(" | ");
+}
+
+/**
+ * Rango de coincidencia por nombre, espejo de la RPC
+ * search_catalog_cards: 0 nombre/alias exacto, 1 empieza por la
+ * búsqueda, 2 cada palabra de la búsqueda es prefijo de una palabra
+ * del nombre. null = no coincide. Prefijo de palabra, no substring:
+ * «abra» no encuentra Kadabra; «pika» sí encuentra Pikachu.
+ */
+export function nameMatchRank(nameSearchText: string, rawQuery: string): number | null {
+  const query = normalizeSearchText(rawQuery);
+  if (!query) return 2;
+  const segments = nameSearchText.split(" | ").filter(Boolean);
+  if (segments.some((segment) => segment === query)) return 0;
+  if (segments.some((segment) => segment.startsWith(query))) return 1;
+  const nameWords = segments.flatMap((segment) => segment.split(" "));
+  const queryWords = query.split(" ");
+  return queryWords.every((word) => nameWords.some((nameWord) => nameWord.startsWith(word)))
+    ? 2
+    : null;
 }
 
 // Alias de videojuego/comunidad que ninguna fuente indexa (medido
@@ -396,6 +449,8 @@ export function mergeCatalogCard(
       artist: en?.illustrator ?? null,
       hp: en?.hp != null ? String(en.hp) : null,
       search_text: searchText,
+      name_search_text: buildNameSearchText(nameEn, nameEs, aliases),
+      is_pocket: isPocketSeries(setEn?.serie?.name),
       aliases,
       payload,
       source_updated_at: typeof en?.updated === "string" ? en.updated : null,
@@ -428,6 +483,7 @@ export function catalogSetRow(
     legal_standard: typeof setEn?.legal?.standard === "boolean" ? setEn.legal.standard : null,
     legal_expanded: typeof setEn?.legal?.expanded === "boolean" ? setEn.legal.expanded : null,
     card_count: cardCount,
+    is_pocket: isPocketSeries(setEn?.serie?.name),
     synced_at: syncedAt,
   };
 }
